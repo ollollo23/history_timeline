@@ -218,9 +218,10 @@ class Event(Base):
         server_default=CalendarSystem.GREGORIAN_PROLEPTIC.value,
     )
 
-    # Неструктурированные медиа-данные, ссылки на видео и изображения в формате JSONB
+    # Структурированный JSON-массив медиа-вложений либо SQL NULL
+    # Строго соответствует проверочному ограничению ck_events_media_payload_is_array
     # none_as_null=True обеспечивает передачу SQL NULL при значении None вместо 'null'::jsonb
-    media_payload: Mapped[dict | list | None] = mapped_column(
+    media_payload: Mapped[list | None] = mapped_column(
         JSONB(none_as_null=True),
         nullable=True,
     )

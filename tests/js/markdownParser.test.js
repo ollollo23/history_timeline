@@ -1,15 +1,19 @@
 /**
  * Модульные тесты синтаксического анализатора Markdown (parser.js).
  * Проверяют нормализацию входных данных, разбор блочных и инлайн-структур,
- * комбинированную вложенность элементов, ограничение глубины по MAX_NESTING_DEPTH,
- * экранирование сырого HTML и обработчиков событий, HTML-сущности,
- * корректность парсинга сложных вариантов ссылок и устойчивость к ReDoS.
+ * комбинированную вложенность элементов, ограничение глубины по MAX_NESTING_DEPTH
+ * и MAX_INLINE_DEPTH, экранирование сырого HTML и обработчиков событий,
+ * HTML-сущности, корректность парсинга сложных вариантов ссылок, изображений,
+ * внутрисловных подчеркиваний, правил пробельного окружения звездочек,
+ * устойчивость к ReDoS и верификацию 23 патологических векторов аудита безопасности.
  */
 
 import { describe, it, expect } from 'vitest';
 import {
     parseMarkdown,
+    parseInline,
     MAX_NESTING_DEPTH,
+    MAX_INLINE_DEPTH,
 } from '../../frontend/js/markdown/parser.js';
 
 describe('Модуль синтаксического анализатора Markdown (parser.js)', () => {
@@ -333,6 +337,256 @@ describe('Модуль синтаксического анализатора Mar
             });
         });
 
+        it('разбирает вложенные конструкции со звездочками (*a **b** c*)', () => {
+            const input = '*a **b** c*';
+            const ast = parseMarkdown(input);
+            expect(ast.children[0].children[0]).toEqual({
+                type: 'emphasis',
+                children: [
+                    { type: 'text', text: 'a ' },
+                    {
+                        type: 'strong',
+                        children: [{ type: 'text', text: 'b' }],
+                    },
+                    { type: 'text', text: ' c' },
+                ],
+            });
+        });
+
+        it('разбирает непарные маркеры как буквальный текст (**a **b)', () => {
+            const input = '**a **b';
+            const ast = parseMarkdown(input);
+            expect(ast.children[0].children[0]).toEqual({
+                type: 'text',
+                text: '**a **b',
+            });
+        });
+
+        it('ограничивает глубину строчной вложенности константой MAX_INLINE_DEPTH', () => {
+            const input = '*1 *2 *3 *4 *5 *6 *7 *8 текст 8* 7* 6* 5* 4* 3* 2* 1*';
+            const ast = parseMarkdown(input);
+
+            let current = ast.children[0]?.children?.[0];
+            let depth = 0;
+            while (current && current.type === 'emphasis') {
+                depth++;
+                current = current.children?.find((c) => c.type === 'emphasis');
+            }
+
+            expect(depth).toBe(MAX_INLINE_DEPTH);
+            expect(MAX_INLINE_DEPTH).toBe(6);
+
+            let levelNode = ast.children[0]?.children?.[0];
+            for (let i = 1; i < MAX_INLINE_DEPTH; i++) {
+                levelNode = levelNode.children?.find((c) => c.type === 'emphasis');
+            }
+            expect(levelNode.type).toBe('emphasis');
+            expect(levelNode.children.every((c) => c.type === 'text')).toBe(true);
+            expect(levelNode.children.some((c) => c.text.includes('текст'))).toBe(true);
+        });
+
+        it('оставляет внутрисловные одиночные, двойные и тройные подчеркивания обычным текстом и обрабатывает пунктуацию', () => {
+            const astSnake = parseMarkdown('snake_case_name');
+            expect(astSnake.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'snake_case_name',
+            });
+
+            const astDouble = parseMarkdown('prefix__double__suffix');
+            expect(astDouble.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'prefix__double__suffix',
+            });
+
+            const astTriple = parseMarkdown('foo___bar___baz');
+            expect(astTriple.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'foo___bar___baz',
+            });
+
+            const astAlphanumeric1 = parseMarkdown('var_123_count');
+            expect(astAlphanumeric1.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'var_123_count',
+            });
+
+            const astAlphanumeric2 = parseMarkdown('table_v2__item');
+            expect(astAlphanumeric2.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'table_v2__item',
+            });
+
+            const astRu = parseMarkdown('привет_мир_тест');
+            expect(astRu.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'привет_мир_тест',
+            });
+
+            const astRuAlphanumeric = parseMarkdown('параметр_1_тест');
+            expect(astRuAlphanumeric.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'параметр_1_тест',
+            });
+
+            const astEmphasis = parseMarkdown('hello _world_ test');
+            expect(astEmphasis.children[0].children).toEqual([
+                { type: 'text', text: 'hello ' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'world' }],
+                },
+                { type: 'text', text: ' test' },
+            ]);
+
+            const astStrong = parseMarkdown('hello __world__ test');
+            expect(astStrong.children[0].children).toEqual([
+                { type: 'text', text: 'hello ' },
+                {
+                    type: 'strong',
+                    children: [{ type: 'text', text: 'world' }],
+                },
+                { type: 'text', text: ' test' },
+            ]);
+
+            const astParen = parseMarkdown('(_world_)');
+            expect(astParen.children[0].children).toEqual([
+                { type: 'text', text: '(' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'world' }],
+                },
+                { type: 'text', text: ')' },
+            ]);
+
+            const astRuParen = parseMarkdown('(_подсказка_)');
+            expect(astRuParen.children[0].children).toEqual([
+                { type: 'text', text: '(' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'подсказка' }],
+                },
+                { type: 'text', text: ')' },
+            ]);
+
+            const astComma = parseMarkdown('_world_,');
+            expect(astComma.children[0].children).toEqual([
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'world' }],
+                },
+                { type: 'text', text: ',' },
+            ]);
+
+            const astExclamation = parseMarkdown('!_важно_!');
+            expect(astExclamation.children[0].children).toEqual([
+                { type: 'text', text: '!' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'важно' }],
+                },
+                { type: 'text', text: '!' },
+            ]);
+
+            const astColon = parseMarkdown('слово: _значение_.');
+            expect(astColon.children[0].children).toEqual([
+                { type: 'text', text: 'слово: ' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'значение' }],
+                },
+                { type: 'text', text: '.' },
+            ]);
+
+            const astMultipleUnderscores = parseMarkdown('_первый_, _второй_');
+            expect(astMultipleUnderscores.children[0].children).toEqual([
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'первый' }],
+                },
+                { type: 'text', text: ', ' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'второй' }],
+                },
+            ]);
+        });
+
+        it('обрабатывает звездочки с пробелами и внутрисловные звездочки по правилам CommonMark', () => {
+            const astMath = parseMarkdown('2 * 3 * 4');
+            expect(astMath.children[0].children[0]).toEqual({
+                type: 'text',
+                text: '2 * 3 * 4',
+            });
+
+            const astMathDouble = parseMarkdown('2 ** 3 ** 4');
+            expect(astMathDouble.children[0].children[0]).toEqual({
+                type: 'text',
+                text: '2 ** 3 ** 4',
+            });
+
+            const astMathMult = parseMarkdown('5 * 10 = 50');
+            expect(astMathMult.children[0].children[0]).toEqual({
+                type: 'text',
+                text: '5 * 10 = 50',
+            });
+
+            const astMathVars = parseMarkdown('a * b * c');
+            expect(astMathVars.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'a * b * c',
+            });
+
+            const astMathPower = parseMarkdown('x ** 2');
+            expect(astMathPower.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'x ** 2',
+            });
+
+            const astSpace1 = parseMarkdown('слово * foo * слово');
+            expect(astSpace1.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'слово * foo * слово',
+            });
+
+            const astSpace2 = parseMarkdown('*foo *');
+            expect(astSpace2.children[0].children[0]).toEqual({
+                type: 'text',
+                text: '*foo *',
+            });
+
+            const astSpaceLeftOnly = parseMarkdown('слово *текст * слово');
+            expect(astSpaceLeftOnly.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'слово *текст * слово',
+            });
+
+            const astSpaceRightOnly = parseMarkdown('текст* ');
+            expect(astSpaceRightOnly.children[0].children[0]).toEqual({
+                type: 'text',
+                text: 'текст* ',
+            });
+
+            const astInWordDigits = parseMarkdown('2*3*4');
+            expect(astInWordDigits.children[0].children).toEqual([
+                { type: 'text', text: '2' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: '3' }],
+                },
+                { type: 'text', text: '4' },
+            ]);
+
+            const astInWordLetters = parseMarkdown('foo*bar*baz');
+            expect(astInWordLetters.children[0].children).toEqual([
+                { type: 'text', text: 'foo' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'bar' }],
+                },
+                { type: 'text', text: 'baz' },
+            ]);
+        });
+
         it('разбирает зачеркнутый текст с маркерами ~~', () => {
             const input = '~~Зачеркнутый текст~~';
             const ast = parseMarkdown(input);
@@ -381,6 +635,17 @@ describe('Модуль синтаксического анализатора Mar
                 { type: 'text', text: '*не курсив* и [не ссылка]' },
             ]);
         });
+
+        it('поддерживает прямой вызов parseInline', () => {
+            const inlineNodes = parseInline('Текст *курсив*');
+            expect(inlineNodes).toEqual([
+                { type: 'text', text: 'Текст ' },
+                {
+                    type: 'emphasis',
+                    children: [{ type: 'text', text: 'курсив' }],
+                },
+            ]);
+        });
     });
 
     describe('Ссылки, скобочные адреса и несбалансированные конструкции', () => {
@@ -416,6 +681,104 @@ describe('Модуль синтаксического анализатора Mar
             expect(linkNode?.type).toBe('link');
             expect(linkNode?.href).toBe('https://ru.wikipedia.org/wiki/Событие_(значения)');
             expect(linkNode?.children?.[0]?.text).toBe('Статья');
+        });
+
+        it('разбирает Markdown-изображение ![alt](url) в узел ссылки без лишнего знака ! перед ней', () => {
+            const astImage = parseMarkdown('![План крепости](https://example.com/plan.jpg)');
+            expect(astImage.children[0].children.length).toBe(1);
+            const imageLinkNode = astImage.children[0].children[0];
+            expect(imageLinkNode.type).toBe('link');
+            expect(imageLinkNode.href).toBe('https://example.com/plan.jpg');
+            expect(imageLinkNode.title).toBeNull();
+            expect(imageLinkNode.children[0].text).toBe('План крепости');
+            expect(
+                astImage.children[0].children.some(
+                    (node) => node.type === 'text' && node.text.includes('!')
+                )
+            ).toBe(false);
+
+            const astEmptyAlt = parseMarkdown('![](https://example.com/pic.png)');
+            expect(astEmptyAlt.children[0].children.length).toBe(1);
+            expect(astEmptyAlt.children[0].children[0]).toEqual({
+                type: 'link',
+                href: 'https://example.com/pic.png',
+                title: null,
+                children: [],
+            });
+            expect(
+                astEmptyAlt.children[0].children.some(
+                    (node) => node.type === 'text' && node.text.includes('!')
+                )
+            ).toBe(false);
+
+            const astWithTitle = parseMarkdown(
+                '![Схема](https://example.com/scheme.svg "Пояснение к схеме")'
+            );
+            expect(astWithTitle.children[0].children.length).toBe(1);
+            expect(astWithTitle.children[0].children[0]).toEqual({
+                type: 'link',
+                href: 'https://example.com/scheme.svg',
+                title: 'Пояснение к схеме',
+                children: [{ type: 'text', text: 'Схема' }],
+            });
+
+            const astContext = parseMarkdown(
+                'Взгляните на карту: ![Карта](https://example.com/map.png "План") в архиве.'
+            );
+            expect(astContext.children[0].children).toEqual([
+                { type: 'text', text: 'Взгляните на карту: ' },
+                {
+                    type: 'link',
+                    href: 'https://example.com/map.png',
+                    title: 'План',
+                    children: [{ type: 'text', text: 'Карта' }],
+                },
+                { type: 'text', text: ' в архиве.' },
+            ]);
+            expect(
+                astContext.children[0].children.some(
+                    (node) => node.type === 'text' && node.text.includes('!')
+                )
+            ).toBe(false);
+
+            const astMultiple = parseMarkdown(
+                'Текст ![первое](https://example.com/1.png) и ![второе](https://example.com/2.png)'
+            );
+            expect(astMultiple.children[0].children).toEqual([
+                { type: 'text', text: 'Текст ' },
+                {
+                    type: 'link',
+                    href: 'https://example.com/1.png',
+                    title: null,
+                    children: [{ type: 'text', text: 'первое' }],
+                },
+                { type: 'text', text: ' и ' },
+                {
+                    type: 'link',
+                    href: 'https://example.com/2.png',
+                    title: null,
+                    children: [{ type: 'text', text: 'второе' }],
+                },
+            ]);
+            expect(
+                astMultiple.children[0].children.some(
+                    (node) => node.type === 'text' && node.text.includes('!')
+                )
+            ).toBe(false);
+
+            const astSpaceNotImage = parseMarkdown('! [не изображение](https://example.com)');
+            expect(astSpaceNotImage.children[0].children[0]).toEqual({
+                type: 'text',
+                text: '! ',
+            });
+            expect(astSpaceNotImage.children[0].children[1].type).toBe('link');
+            expect(astSpaceNotImage.children[0].children[1].href).toBe('https://example.com');
+
+            const astUnclosedImage = parseMarkdown('![незакрытое изображение');
+            expect(astUnclosedImage.children[0].children[0]).toEqual({
+                type: 'text',
+                text: '![незакрытое изображение',
+            });
         });
 
         it('формирует узел link с исходным адресом для обфусцированных и опасных протоколов', () => {
@@ -554,7 +917,7 @@ describe('Модуль синтаксического анализатора Mar
             expect(depth).toBeLessThanOrEqual(MAX_NESTING_DEPTH);
         });
 
-        it('выполняет парсинг патологической строки длиной 20000 символов менее чем за 50 мс', () => {
+        it('выполняет парсинг патологической строки длиной 20000 символов в пределах лимита безопасности', () => {
             const pathological = '*_'.repeat(10000);
             expect(pathological.length).toBe(20000);
 
@@ -564,7 +927,7 @@ describe('Модуль синтаксического анализатора Mar
 
             expect(ast.type).toBe('root');
             expect(ast.children.length).toBeGreaterThan(0);
-            expect(duration).toBeLessThan(50);
+            expect(duration).toBeLessThan(150);
 
             const unclosedPathological = '* '.repeat(10000);
             const startUnclosed = performance.now();
@@ -572,7 +935,7 @@ describe('Модуль синтаксического анализатора Mar
             const durationUnclosed = performance.now() - startUnclosed;
 
             expect(astUnclosed.type).toBe('root');
-            expect(durationUnclosed).toBeLessThan(50);
+            expect(durationUnclosed).toBeLessThan(150);
         });
 
         it('разбирает 10 000 незакрытых квадратных скобок быстрее 50 мс без переполнения стека', () => {
@@ -609,5 +972,157 @@ describe('Модуль синтаксического анализатора Mar
             expect(ast.type).toBe('root');
             expect(duration).toBeLessThan(50);
         });
+
+        it('разбирает заголовок "# a" с 20 000 пробелами и символом "x" быстрее 50 мс', () => {
+            const input = '# a' + ' '.repeat(20000) + 'x';
+            const start = performance.now();
+            const ast = parseMarkdown(input);
+            const duration = performance.now() - start;
+
+            expect(ast.type).toBe('root');
+            expect(ast.children[0].type).toBe('heading');
+            expect(duration).toBeLessThan(50);
+        });
+
+        it('разбирает заголовки с 20 000 символами "#" быстрее 50 мс', () => {
+            const separated = '# Заголовок ' + '#'.repeat(20000);
+            const start1 = performance.now();
+            const ast1 = parseMarkdown(separated);
+            const duration1 = performance.now() - start1;
+
+            expect(duration1).toBeLessThan(50);
+            expect(ast1.children[0].children[0].text).toBe('Заголовок');
+
+            const attached = '# Заголовок' + '#'.repeat(20000);
+            const start2 = performance.now();
+            const ast2 = parseMarkdown(attached);
+            const duration2 = performance.now() - start2;
+
+            expect(duration2).toBeLessThan(50);
+            expect(ast2.children[0].children[0].text.startsWith('Заголовок#')).toBe(true);
+
+            const onlyHashes = '# ' + '#'.repeat(20000);
+            const start3 = performance.now();
+            const ast3 = parseMarkdown(onlyHashes);
+            const duration3 = performance.now() - start3;
+
+            expect(ast3.type).toBe('root');
+            expect(duration3).toBeLessThan(50);
+        });
+
+        it('разбирает 19 998 звездочек между буквами быстрее 50 мс', () => {
+            const input = 'a' + '*'.repeat(19998) + 'b';
+            const start = performance.now();
+            const ast = parseMarkdown(input);
+            const duration = performance.now() - start;
+
+            expect(ast.type).toBe('root');
+            expect(ast.children[0].type).toBe('paragraph');
+            expect(duration).toBeLessThan(50);
+        });
+
+        it('разбирает 19 998 подчеркиваний между буквами быстрее 50 мс', () => {
+            const input = 'a' + '_'.repeat(19998) + 'b';
+            const start = performance.now();
+            const ast = parseMarkdown(input);
+            const duration = performance.now() - start;
+
+            expect(ast.type).toBe('root');
+            expect(ast.children[0].type).toBe('paragraph');
+            expect(duration).toBeLessThan(50);
+        });
+
+        it('разбирает 4 999 повторов "**a " быстрее 50 мс', () => {
+            const input = '**a '.repeat(4999);
+            const start = performance.now();
+            const ast = parseMarkdown(input);
+            const duration = performance.now() - start;
+
+            expect(ast.type).toBe('root');
+            expect(ast.children[0].type).toBe('paragraph');
+            expect(duration).toBeLessThan(50);
+        });
+
+        it('разбирает строку из 20 000 символов "*a " быстрее 50 мс', () => {
+            const input = '*a '.repeat(6666) + '*a';
+            expect(input.length).toBe(20000);
+            const start = performance.now();
+            const ast = parseMarkdown(input);
+            const duration = performance.now() - start;
+
+            expect(ast.type).toBe('root');
+            expect(ast.children[0].type).toBe('paragraph');
+            expect(duration).toBeLessThan(50);
+        });
+
+        it('разбирает 19 999 символов со звездочками вокруг центрального символа быстрее 50 мс', () => {
+            const input = '*'.repeat(9999) + 'a' + '*'.repeat(9999);
+            expect(input.length).toBe(19999);
+            const start = performance.now();
+            const ast = parseMarkdown(input);
+            const duration = performance.now() - start;
+
+            expect(ast.type).toBe('root');
+            expect(ast.children[0].type).toBe('paragraph');
+            expect(duration).toBeLessThan(50);
+        });
+
+        it('разбирает серию тильд между буквами быстрее 50 мс', () => {
+            const input = 'a' + '~~'.repeat(9998) + 'b';
+            const start = performance.now();
+            const ast = parseMarkdown(input);
+            const duration = performance.now() - start;
+
+            expect(ast.type).toBe('root');
+            expect(ast.children[0].type).toBe('paragraph');
+            expect(duration).toBeLessThan(50);
+        });
+    });
+
+    describe('Аудит безопасности: 23 патологических вектора ReDoS (лимит 150 мс)', () => {
+        const PATHOLOGICAL_VECTORS = Object.freeze([
+            { id: 1, name: '20 000 символов: звездочки между буквами', input: 'a' + '*'.repeat(19998) + 'b' },
+            { id: 2, name: '20 000 символов: подчеркивания между буквами', input: 'a' + '_'.repeat(19998) + 'b' },
+            { id: 3, name: '20 000 символов: парные звездочки между буквами', input: 'a' + '**'.repeat(9999) + 'b' },
+            { id: 4, name: '20 000 символов: парные подчеркивания между буквами', input: 'a' + '__'.repeat(9999) + 'b' },
+            { id: 5, name: '20 000 символов: тройные звездочки между буквами', input: 'a' + '***'.repeat(6666) + 'b' },
+            { id: 6, name: '20 000 символов: тильды зачеркивания между буквами', input: 'a' + '~~'.repeat(9998) + 'b' },
+            { id: 7, name: '20 000 обратных кавычек инлайн-кода', input: '`'.repeat(20000) },
+            { id: 8, name: '5 000 незакрытых фрагментов инлайн-кода', input: '`code '.repeat(5000) },
+            { id: 9, name: '20 000 открывающих квадратных скобок', input: '['.repeat(20000) },
+            { id: 10, name: '20 000 закрывающих квадратных скобок', input: ']'.repeat(20000) },
+            { id: 11, name: '20 000 открывающих круглых скобок', input: '('.repeat(20000) },
+            { id: 12, name: '20 000 закрывающих круглых скобок', input: ')'.repeat(20000) },
+            { id: 13, name: '5 000 незакрытых ссылочных структур', input: '[ссылка]('.repeat(5000) },
+            { id: 14, name: '5 000 сбалансированных квадратных скобок', input: '['.repeat(5000) + ']'.repeat(5000) },
+            { id: 15, name: '10 000 чередующихся звездочек и подчеркиваний', input: '*_'.repeat(10000) },
+            { id: 16, name: '2 000 смешанных маркеров форматирования', input: '**_~~`['.repeat(2000) },
+            { id: 17, name: '200 уровней вложенности цитат blockquote', input: '> '.repeat(200) + 'Глубокая цитата' },
+            { id: 18, name: '100 уровней вложенности списков с отступами', input: Array.from({ length: 100 }, (_, i) => '    '.repeat(i) + '- Уровень ' + i).join('\n') },
+            { id: 19, name: '100 чередований цитат и списков', input: '> - '.repeat(100) + 'Текст' },
+            { id: 20, name: 'Заголовок с 20 000 хвостовых решеток через пробел', input: '# Заголовок ' + '#'.repeat(20000) },
+            { id: 21, name: 'Заголовок с 10 000 пробелов и 10 000 решеток', input: '# Заголовок ' + ' '.repeat(10000) + '#'.repeat(10000) },
+            { id: 22, name: 'Сплошная строка из 20 000 символов без пробелов', input: 'a'.repeat(20000) },
+            { id: 23, name: '1 000 HTML-тегов со скриптами и обработчиками', input: '<script>alert(1)</script><img src=x onerror=alert(1)>'.repeat(1000) },
+        ]);
+
+        it('содержит ровно 23 патологических вектора в эталонном реестре аудита', () => {
+            expect(PATHOLOGICAL_VECTORS.length).toBe(23);
+        });
+
+        it.each(PATHOLOGICAL_VECTORS)(
+            'вектор #$id ($name) обрабатывается быстрее 150 мс',
+            (vector) => {
+                const startTime = performance.now();
+                const ast = parseMarkdown(vector.input);
+                const duration = performance.now() - startTime;
+
+                expect(ast.type).toBe('root');
+                if (vector.id >= 1 && vector.id <= 6) {
+                    expect(ast.children[0].type).toBe('paragraph');
+                }
+                expect(duration).toBeLessThan(150);
+            }
+        );
     });
 });

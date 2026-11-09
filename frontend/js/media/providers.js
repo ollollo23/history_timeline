@@ -6,28 +6,70 @@
  */
 
 /**
+ * Единый реестр доверенных входных хостов распознавания по каждому провайдеру.
+ *
+ * АРХИТЕКТУРНОЕ ПРАВИЛО:
+ * Структура строго синхронизирована со схемой input_hosts_by_provider
+ * из эталонного реестра tests/fixtures/media_hosts_registry.json и константой ядра
+ * MEDIA_HOSTS_BY_PROVIDER из модуля app/core/constants.py.
+ * @type {Readonly<Record<string, ReadonlyArray<string>>>>}
+ */
+export const MEDIA_HOSTS_BY_PROVIDER = Object.freeze({
+    youtube: Object.freeze([
+        'youtube.com',
+        'www.youtube.com',
+        'm.youtube.com',
+        'youtu.be',
+        'youtube-nocookie.com',
+        'www.youtube-nocookie.com',
+    ]),
+    vk: Object.freeze([
+        'vk.com',
+        'www.vk.com',
+        'vk.ru',
+        'www.vk.ru',
+        'vkvideo.ru',
+        'www.vkvideo.ru',
+    ]),
+    rutube: Object.freeze([
+        'rutube.ru',
+        'www.rutube.ru',
+    ]),
+    yandex: Object.freeze([
+        'music.yandex.ru',
+        'www.music.yandex.ru',
+        'music.yandex.com',
+        'www.music.yandex.com',
+    ]),
+});
+
+/**
  * Конфигурация доверенных провайдеров, хостов встраивания, префиксов путей
  * и нормативных атрибутов песочницы iframe.
+ *
+ * АРХИТЕКТУРНОЕ ПРАВИЛО:
+ * Списки allowedHosts строго синхронизированы со схемой embed_hosts_by_provider
+ * из эталонного реестра tests/fixtures/media_hosts_registry.json.
  * @type {Readonly<Record<string, Readonly<{ allowedHosts: ReadonlyArray<string>, pathPrefix: string, sandbox: string, allow: string }>>>}
  */
 export const PROVIDER_EMBED_CONFIGS = Object.freeze({
     youtube: Object.freeze({
         allowedHosts: Object.freeze([
-            'www.youtube-nocookie.com',
             'youtube-nocookie.com',
+            'www.youtube-nocookie.com',
         ]),
         pathPrefix: '/embed/',
         sandbox: 'allow-scripts allow-same-origin allow-presentation',
         allow: 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen',
     }),
     rutube: Object.freeze({
-        allowedHosts: Object.freeze(['rutube.ru', 'www.rutube.ru']),
+        allowedHosts: Object.freeze(['rutube.ru']),
         pathPrefix: '/play/embed/',
         sandbox: 'allow-scripts allow-same-origin allow-presentation',
         allow: 'clipboard-write; picture-in-picture; fullscreen',
     }),
     vk: Object.freeze({
-        allowedHosts: Object.freeze(['vk.com', 'www.vk.com']),
+        allowedHosts: Object.freeze(['vk.com']),
         pathPrefix: '/video_ext.php',
         sandbox: 'allow-scripts allow-same-origin allow-presentation',
         allow: 'autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock',
@@ -41,6 +83,21 @@ export const PROVIDER_EMBED_CONFIGS = Object.freeze({
 });
 
 /**
+ * Словарь канонических хостов встраивания для каждого поддерживаемого провайдера.
+ *
+ * АРХИТЕКТУРНЫЙ ИНВАРИАНТ:
+ * Каждый канонический хост обязан строго входить в список PROVIDER_EMBED_CONFIGS[provider].allowedHosts
+ * и совпадать с каноническим хостом из tests/fixtures/media_hosts_registry.json.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const CANONICAL_EMBED_HOST_BY_PROVIDER = Object.freeze({
+    youtube: 'www.youtube-nocookie.com',
+    vk: 'vk.com',
+    rutube: 'rutube.ru',
+    yandex: 'music.yandex.ru',
+});
+
+/**
  * Белый список расширений файлов прямых аудиопотоков.
  * @type {ReadonlyArray<string>}
  */
@@ -51,6 +108,25 @@ export const DIRECT_AUDIO_EXTENSIONS = Object.freeze([
     '.wav',
     '.opus',
 ]);
+
+/**
+ * Псевдоним белого списка расширений для кросс-модульной совместимости с резолвером URL.
+ */
+export const ALLOWED_DIRECT_AUDIO_EXTENSIONS = DIRECT_AUDIO_EXTENSIONS;
+
+/**
+ * Выполняет нормализацию имени хоста: удаляет внешние пробелы,
+ * переводит символы в нижний регистр и отсекает замыкающие точки FQDN-нотации.
+ *
+ * @param {unknown} host Исходное доменное имя или хост.
+ * @returns {string} Нормализованная строка хоста в нижнем регистре.
+ */
+export function normalizeHost(host) {
+    if (!host || typeof host !== 'string') {
+        return '';
+    }
+    return host.trim().toLowerCase().replace(/\.+$/, '');
+}
 
 /**
  * Проверяет соответствие имени хоста белому списку разрешенных доменов провайдера.
@@ -69,7 +145,7 @@ export function isAllowedEmbedHost(hostname, provider) {
         return false;
     }
 
-    const normalizedHost = hostname.trim().toLowerCase().replace(/\.+$/, '');
+    const normalizedHost = normalizeHost(hostname);
     if (normalizedHost.length === 0) {
         return false;
     }

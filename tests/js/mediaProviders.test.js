@@ -2,9 +2,12 @@
  * Модульные тесты клиентского реестра медиа-провайдеров (providers.js).
  * Проверяют белый список доверенных хостов встраивания, валидацию embed_url,
  * защиту от перекрестной подмены провайдеров (cross-provider tampering),
- * изоляцию параметров iframe-песочницы и проверку прямых HTTPS-аудиопотоков.
+ * изоляцию параметров iframe-песочницы, проверку прямых HTTPS-аудиопотоков,
+ * отклонение устаревших доменов встраивания и полный паритет с эталонным реестром media_hosts_registry.json.
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
     isAllowedEmbedHost,
@@ -12,9 +15,52 @@ import {
     isAllowedDirectAudioUrl,
     getProviderEmbedAttributes,
     DIRECT_AUDIO_EXTENSIONS,
+    MEDIA_HOSTS_BY_PROVIDER,
+    PROVIDER_EMBED_CONFIGS,
+    CANONICAL_EMBED_HOST_BY_PROVIDER,
 } from '../../frontend/js/media/providers.js';
+import {
+    MEDIA_URL_MAX_LENGTH,
+    MEDIA_TITLE_MAX_LENGTH,
+    EVENT_DESCRIPTION_MAX_LENGTH,
+} from '../../frontend/js/timeline/constants.js';
 
 describe('Модуль реестра медиа-провайдеров и валидации встраивания (providers.js)', () => {
+    describe('Паритет клиентского реестра с эталонной фикстурой media_hosts_registry.json', () => {
+        it('подтверждает полное соответствие клиентских структур и лимитов эталонной фикстуре', () => {
+            const registryPath = path.resolve(process.cwd(), 'tests/fixtures/media_hosts_registry.json');
+            const registry = JSON.parse(fs.readFileSync(registryPath, 'utf-8'));
+
+            // Входные хосты распознавания по каждому провайдеру
+            for (const provider of Object.keys(registry.input_hosts_by_provider)) {
+                expect(Array.from(MEDIA_HOSTS_BY_PROVIDER[provider])).toEqual(
+                    registry.input_hosts_by_provider[provider]
+                );
+            }
+
+            // Разрешенные хосты встраивания во фреймы
+            for (const provider of Object.keys(registry.embed_hosts_by_provider)) {
+                expect(
+                    Array.from(PROVIDER_EMBED_CONFIGS[provider].allowedHosts).sort()
+                ).toEqual(
+                    Array.from(registry.embed_hosts_by_provider[provider]).sort()
+                );
+            }
+
+            // Канонические хосты встраивания
+            for (const provider of Object.keys(registry.canonical_embed_host_by_provider)) {
+                expect(CANONICAL_EMBED_HOST_BY_PROVIDER[provider]).toBe(
+                    registry.canonical_embed_host_by_provider[provider]
+                );
+            }
+
+            // Числовые лимиты строковых полей
+            expect(MEDIA_URL_MAX_LENGTH).toBe(registry.media_url_max_length);
+            expect(MEDIA_TITLE_MAX_LENGTH).toBe(registry.media_title_max_length);
+            expect(EVENT_DESCRIPTION_MAX_LENGTH).toBe(registry.event_description_max_length);
+        });
+    });
+
     describe('Функция проверки хоста isAllowedEmbedHost', () => {
         it('подтверждает валидность точных хостов YouTube nocookie', () => {
             expect(isAllowedEmbedHost('youtube-nocookie.com', 'youtube')).toBe(true);
@@ -30,16 +76,18 @@ describe('Модуль реестра медиа-провайдеров и ва�
             expect(isAllowedEmbedHost('youtu.be', 'youtube')).toBe(false);
         });
 
-        it('подтверждает валидность доверенных хостов Rutube', () => {
+        it('подтверждает валидность доверенных хостов Rutube и отклоняет www.rutube.ru', () => {
             expect(isAllowedEmbedHost('rutube.ru', 'rutube')).toBe(true);
-            expect(isAllowedEmbedHost('www.rutube.ru', 'rutube')).toBe(true);
             expect(isAllowedEmbedHost('RUTUBE.RU', 'rutube')).toBe(true);
+            expect(isAllowedEmbedHost('www.rutube.ru', 'rutube')).toBe(false);
         });
 
-        it('подтверждает валидность доверенных хостов VK Video', () => {
+        it('подтверждает валидность канонического хоста VK Video и отклоняет www.vk.com и зеркала', () => {
             expect(isAllowedEmbedHost('vk.com', 'vk')).toBe(true);
-            expect(isAllowedEmbedHost('www.vk.com', 'vk')).toBe(true);
             expect(isAllowedEmbedHost('VK.COM', 'vk')).toBe(true);
+            expect(isAllowedEmbedHost('www.vk.com', 'vk')).toBe(false);
+            expect(isAllowedEmbedHost('vk.ru', 'vk')).toBe(false);
+            expect(isAllowedEmbedHost('vkvideo.ru', 'vk')).toBe(false);
         });
 
         it('подтверждает валидность доверенного хоста Яндекс.Музыки', () => {
@@ -111,9 +159,13 @@ describe('Модуль реестра медиа-провайдеров и ва�
         it('подтверждает валидный канонический embed_url Rutube', () => {
             const url = 'https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90';
             expect(validateEmbedUrl(url, 'rutube')).toBe(true);
+        });
 
-            const urlWww = 'https://www.rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90';
-            expect(validateEmbedUrl(urlWww, 'rutube')).toBe(true);
+        it('отклоняет адреса встраивания с хостами www.rutube.ru и www.vk.com', () => {
+            const rutubeWww = 'https://www.rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90';
+            expect(validateEmbedUrl(rutubeWww, 'rutube')).toBe(false);
+            const vkWww = 'https://www.vk.com/video_ext.php?oid=-22822305&id=456239018';
+            expect(validateEmbedUrl(vkWww, 'vk')).toBe(false);
         });
 
         it('подтверждает валидный канонический embed_url VK Video', () => {

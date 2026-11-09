@@ -1,6 +1,7 @@
 /**
  * Компонент текстового редактора Markdown с панелью инструментов и предпросмотром.
- * Реализует доступность WAI-ARIA, переключение вкладок, горячие клавиши форматирования,
+ * Реализует доступность WAI-ARIA Tabs, динамические уникальные идентификаторы,
+ * паттерн roving tabindex, клавиатурную навигацию стрелками, горячие клавиши форматирования,
  * дебаунс синхронизации предварительного просмотра и счетчик символов с цветовой индикацией.
  * Категорически исключает использование innerHTML, outerHTML и insertAdjacentHTML.
  */
@@ -17,6 +18,12 @@ import {
     toggleBlockquote,
 } from '../markdown/editorActions.js';
 import { renderMarkdown } from '../markdown/renderer.js';
+
+/**
+ * Модульный счетчик созданных экземпляров редактора для генерации уникальных DOM-идентификаторов.
+ * @type {number}
+ */
+let editorInstanceCounter = 0;
 
 /**
  * Конфигурация кнопок панели инструментов форматирования.
@@ -59,6 +66,13 @@ export function createMarkdownEditor(containerElement, options = {}) {
         throw new Error('DOM document is required for creating markdown editor');
     }
 
+    // Генерация уникальных идентификаторов для предотвращения коллизий в DOM
+    const instanceId = ++editorInstanceCounter;
+    const editTabId = 'editor-tab-edit-' + instanceId;
+    const previewTabId = 'editor-tab-preview-' + instanceId;
+    const editPanelId = 'editor-panel-edit-' + instanceId;
+    const previewPanelId = 'editor-panel-preview-' + instanceId;
+
     const initialValue =
         typeof options.initialValue === 'string' ? options.initialValue : '';
     const maxLength =
@@ -86,20 +100,22 @@ export function createMarkdownEditor(containerElement, options = {}) {
 
     const editTab = doc.createElement('button');
     editTab.type = 'button';
-    editTab.id = 'editor-tab-edit';
+    editTab.id = editTabId;
     editTab.className = 'markdown-editor-tab active';
     editTab.setAttribute('role', 'tab');
     editTab.setAttribute('aria-selected', 'true');
-    editTab.setAttribute('aria-controls', 'editor-panel-edit');
+    editTab.setAttribute('aria-controls', editPanelId);
+    editTab.setAttribute('tabindex', '0');
     editTab.textContent = 'Редактор';
 
     const previewTab = doc.createElement('button');
     previewTab.type = 'button';
-    previewTab.id = 'editor-tab-preview';
+    previewTab.id = previewTabId;
     previewTab.className = 'markdown-editor-tab';
     previewTab.setAttribute('role', 'tab');
     previewTab.setAttribute('aria-selected', 'false');
-    previewTab.setAttribute('aria-controls', 'editor-panel-preview');
+    previewTab.setAttribute('aria-controls', previewPanelId);
+    previewTab.setAttribute('tabindex', '-1');
     previewTab.textContent = 'Предпросмотр';
 
     tabsBar.appendChild(editTab);
@@ -131,25 +147,26 @@ export function createMarkdownEditor(containerElement, options = {}) {
 
     // 4. Панель редактирования текста
     const editPanel = doc.createElement('div');
-    editPanel.id = 'editor-panel-edit';
+    editPanel.id = editPanelId;
     editPanel.className = 'markdown-editor-panel';
     editPanel.setAttribute('role', 'tabpanel');
-    editPanel.setAttribute('aria-labelledby', 'editor-tab-edit');
+    editPanel.setAttribute('aria-labelledby', editTabId);
 
     const textarea = doc.createElement('textarea');
     textarea.className = 'markdown-editor-textarea';
     textarea.setAttribute('aria-label', 'Текст описания в формате Markdown');
     textarea.setAttribute('rows', '10');
+    textarea.setAttribute('maxlength', String(maxLength));
     textarea.value = initialValue;
 
     editPanel.appendChild(textarea);
 
     // 5. Панель предварительного просмотра
     const previewPanel = doc.createElement('div');
-    previewPanel.id = 'editor-panel-preview';
+    previewPanel.id = previewPanelId;
     previewPanel.className = 'markdown-editor-panel';
     previewPanel.setAttribute('role', 'tabpanel');
-    previewPanel.setAttribute('aria-labelledby', 'editor-tab-preview');
+    previewPanel.setAttribute('aria-labelledby', previewTabId);
     previewPanel.style.display = 'none';
 
     const previewContainer = doc.createElement('div');
@@ -193,12 +210,35 @@ export function createMarkdownEditor(containerElement, options = {}) {
     }
 
     /**
-     * Выполняет немедленный безопасный рендеринг текста в контейнер предпросмотра.
+     * Выполняет безопасный рендеринг текста в контейнер предпросмотра с перехватом исключений.
      */
     function renderPreviewContent() {
         previewContainer.textContent = '';
-        const fragment = renderMarkdown(textarea.value, { documentRef: doc });
-        previewContainer.appendChild(fragment);
+        const rawValue =
+            typeof textarea.value === 'string' ? textarea.value : '';
+
+        try {
+            const fragment = renderMarkdown(rawValue, { documentRef: doc });
+            previewContainer.appendChild(fragment);
+        } catch (error) {
+            previewContainer.textContent = '';
+
+            const fallbackNotice = doc.createElement('div');
+            fallbackNotice.className = 'markdown-preview-fallback';
+            fallbackNotice.textContent =
+                'Не удалось отобразить разметку, показан исходный текст';
+            previewContainer.appendChild(fallbackNotice);
+
+            const rawElement = doc.createElement('pre');
+            rawElement.className = 'markdown-preview-raw';
+            rawElement.textContent = rawValue;
+            previewContainer.appendChild(rawElement);
+
+            console.warn(
+                'Markdown preview rendering failed:',
+                error && error.name ? error.name : 'Error'
+            );
+        }
     }
 
     /**
@@ -216,7 +256,11 @@ export function createMarkdownEditor(containerElement, options = {}) {
         }
 
         debounceTimer = setTimeout(() => {
-            renderPreviewContent();
+            try {
+                renderPreviewContent();
+            } catch {
+                // Гарантированная защита от выхода ошибок из асинхронного таймера debounce
+            }
             debounceTimer = null;
         }, debounceMs);
     }
@@ -313,8 +357,10 @@ export function createMarkdownEditor(containerElement, options = {}) {
     const onEditTabClick = () => {
         editTab.setAttribute('aria-selected', 'true');
         editTab.classList.add('active');
+        editTab.setAttribute('tabindex', '0');
         previewTab.setAttribute('aria-selected', 'false');
         previewTab.classList.remove('active');
+        previewTab.setAttribute('tabindex', '-1');
 
         editPanel.style.display = 'block';
         previewPanel.style.display = 'none';
@@ -333,8 +379,10 @@ export function createMarkdownEditor(containerElement, options = {}) {
     const onPreviewTabClick = () => {
         previewTab.setAttribute('aria-selected', 'true');
         previewTab.classList.add('active');
+        previewTab.setAttribute('tabindex', '0');
         editTab.setAttribute('aria-selected', 'false');
         editTab.classList.remove('active');
+        editTab.setAttribute('tabindex', '-1');
 
         previewPanel.style.display = 'block';
         editPanel.style.display = 'none';
@@ -347,7 +395,11 @@ export function createMarkdownEditor(containerElement, options = {}) {
             debounceTimer = null;
         }
 
-        renderPreviewContent();
+        try {
+            renderPreviewContent();
+        } catch {
+            // Защита от распространения ошибок при клике на вкладку предпросмотра
+        }
     };
 
     editTab.addEventListener('click', onEditTabClick);
@@ -355,9 +407,64 @@ export function createMarkdownEditor(containerElement, options = {}) {
     eventCleanupTasks.push(() => editTab.removeEventListener('click', onEditTabClick));
     eventCleanupTasks.push(() => previewTab.removeEventListener('click', onPreviewTabClick));
 
+    // Клавиатурная навигация по спецификации WAI-ARIA Tabs (стрелки, Home, End)
+    const tabs = [editTab, previewTab];
+    const onTabsKeyDown = (e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            const currentIndex = tabs.findIndex(
+                (tab) => tab.getAttribute('aria-selected') === 'true'
+            );
+            const activeIdx = currentIndex !== -1 ? currentIndex : 0;
+            const nextIndex = (activeIdx + 1) % tabs.length;
+            tabs[nextIndex].click();
+            try {
+                tabs[nextIndex].focus();
+            } catch {
+                // Защита от сбоя фокуса в виртуальных средах
+            }
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const currentIndex = tabs.findIndex(
+                (tab) => tab.getAttribute('aria-selected') === 'true'
+            );
+            const activeIdx = currentIndex !== -1 ? currentIndex : 0;
+            const prevIndex = (activeIdx - 1 + tabs.length) % tabs.length;
+            tabs[prevIndex].click();
+            try {
+                tabs[prevIndex].focus();
+            } catch {
+                // Защита от сбоя фокуса в виртуальных средах
+            }
+        } else if (e.key === 'Home') {
+            e.preventDefault();
+            tabs[0].click();
+            try {
+                tabs[0].focus();
+            } catch {
+                // Защита от сбоя фокуса в виртуальных средах
+            }
+        } else if (e.key === 'End') {
+            e.preventDefault();
+            tabs[tabs.length - 1].click();
+            try {
+                tabs[tabs.length - 1].focus();
+            } catch {
+                // Защита от сбоя фокуса в виртуальных средах
+            }
+        }
+    };
+
+    tabsBar.addEventListener('keydown', onTabsKeyDown);
+    eventCleanupTasks.push(() => tabsBar.removeEventListener('keydown', onTabsKeyDown));
+
     // Первичная инициализация состояния счетчика и предпросмотра
     updateCounter();
-    renderPreviewContent();
+    try {
+        renderPreviewContent();
+    } catch {
+        // Защита от сбоя при начальной отрисовке
+    }
 
     /**
      * Возвращает текущее текстовое значение редактора.
@@ -376,7 +483,11 @@ export function createMarkdownEditor(containerElement, options = {}) {
     function setValue(val) {
         textarea.value = typeof val === 'string' ? val : '';
         handleInput();
-        renderPreviewContent();
+        try {
+            renderPreviewContent();
+        } catch {
+            // Защита от сбоя при программной установке значения
+        }
     }
 
     /**

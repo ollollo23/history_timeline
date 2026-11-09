@@ -4,18 +4,19 @@
  * Модульные тесты интерактивного представления создания события (create_event.js).
  * Выполняются в виртуальной среде happy-dom с использованием фреймворка Vitest.
  * Проверяют структуру формы, динамическое управление медиа-вложениями (до 20 элементов),
- * клиентскую предвалидацию ссылок, валидацию соотношения дат, разбор формата
- * ДД.ММ.ГГГГ ЧЧ:ММ:СС в секунды Unix, обработку успешной отправки,
- * серверных ошибок (422, 401, 403) и корректное размонтирование представления в unmount.
+ * атрибуты maxLength полей ввода из констант ядра, клиентскую предвалидацию ссылок,
+ * валидацию соотношения дат, разбор формата ДД.ММ.ГГГГ ЧЧ:ММ:СС в секунды Unix,
+ * сквозную отправку через реальный сервис api.js с подменой глобального fetch,
+ * обработку кодов 201, 401, 403, 422, трансляцию индексов строк полезной нагрузки
+ * и декларативную видимость через класс is-visible без инлайн-стилей.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderCreateEvent } from '../../frontend/js/views/create_event.js';
-import { createEvent } from '../../frontend/js/services/api.js';
-
-vi.mock('../../frontend/js/services/api.js', () => ({
-    createEvent: vi.fn(),
-}));
+import {
+    MEDIA_TITLE_MAX_LENGTH,
+    MEDIA_URL_MAX_LENGTH,
+} from '../../frontend/js/timeline/constants.js';
 
 describe('Представление создания исторического события (create_event.js)', () => {
     let container;
@@ -35,6 +36,7 @@ describe('Представление создания исторического
         if (container && container.parentNode) {
             container.parentNode.removeChild(container);
         }
+        vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
 
@@ -85,6 +87,23 @@ describe('Представление создания исторического
             expect(mediaRow.querySelector('.form-media-url')).not.toBeNull();
             expect(mediaRow.querySelector('.form-media-title')).not.toBeNull();
             expect(mediaRow.querySelector('.form-media-remove-btn')).not.toBeNull();
+        });
+
+        it('устанавливает атрибуты maxLength для полей url и title строго из констант ядра', () => {
+            container.innerHTML = view.html;
+            view.mount(container);
+
+            const addBtn = container.querySelector('#add-media-btn');
+            addBtn.click();
+
+            const mediaRow = container.querySelector('.form-media-item');
+            const urlInput = mediaRow.querySelector('.form-media-url');
+            const titleInput = mediaRow.querySelector('.form-media-title');
+
+            expect(urlInput.maxLength).toBe(MEDIA_URL_MAX_LENGTH);
+            expect(urlInput.maxLength).toBe(2048);
+            expect(titleInput.maxLength).toBe(MEDIA_TITLE_MAX_LENGTH);
+            expect(titleInput.maxLength).toBe(255);
         });
 
         it('блокирует добавление свыше 20 элементов медиа-вложений', () => {
@@ -145,11 +164,36 @@ describe('Представление создания исторического
             typeSelect.value = 'video';
             typeSelect.dispatchEvent(new Event('change'));
 
-            urlInput.value = 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ';
+            urlInput.value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
             urlInput.dispatchEvent(new Event('input'));
 
-            expect(hint.style.display).toBe('block');
+            expect(hint.classList.contains('is-visible')).toBe(true);
+            expect(hint.classList.contains('media-hint-success')).toBe(true);
+            expect(hint.classList.contains('media-hint-error')).toBe(false);
             expect(hint.textContent).toBe('Доверенный адрес встраивания видео');
+        });
+
+        it('выводит отрицательную подсказку с ошибкой для чужого домена с подстрокой youtube.com в пути', () => {
+            container.innerHTML = view.html;
+            view.mount(container);
+
+            const addBtn = container.querySelector('#add-media-btn');
+            addBtn.click();
+
+            const mediaRow = container.querySelector('.form-media-item');
+            const typeSelect = mediaRow.querySelector('.form-media-type');
+            const urlInput = mediaRow.querySelector('.form-media-url');
+            const hint = mediaRow.querySelector('.form-media-hint');
+
+            typeSelect.value = 'video';
+            typeSelect.dispatchEvent(new Event('change'));
+
+            urlInput.value = 'https://evil-site.com/media/youtube.com/watch?v=dQw4w9WgXcQ';
+            urlInput.dispatchEvent(new Event('input'));
+
+            expect(hint.classList.contains('is-visible')).toBe(true);
+            expect(hint.classList.contains('media-hint-error')).toBe(true);
+            expect(hint.textContent).toContain('не поддерживается');
         });
 
         it('выводит предупреждение при вводе недопустимого или неподдерживаемого видео-хоста', () => {
@@ -170,13 +214,17 @@ describe('Представление создания исторического
             urlInput.value = 'https://evil-site.com/video';
             urlInput.dispatchEvent(new Event('input'));
 
-            expect(hint.style.display).toBe('block');
-            expect(hint.textContent).toBe('Неподдерживаемый или небезопасный адрес видео');
+            expect(hint.classList.contains('is-visible')).toBe(true);
+            expect(hint.classList.contains('media-hint-error')).toBe(true);
+            expect(hint.textContent).toContain('не поддерживается');
         });
     });
 
     describe('Валидация хронологических дат', () => {
         it('предотвращает сетевой запрос и выводит ошибку, если дата окончания меньше начальной', async () => {
+            const mockFetch = vi.fn();
+            vi.stubGlobal('fetch', mockFetch);
+
             container.innerHTML = view.html;
             view.mount(container);
 
@@ -189,17 +237,23 @@ describe('Представление создания исторического
             form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
             await Promise.resolve();
 
-            expect(createEvent).not.toHaveBeenCalled();
+            expect(mockFetch).not.toHaveBeenCalled();
 
             const endDateError = container.querySelector('#event-end-date-error');
-            expect(endDateError.style.display).toBe('block');
+            expect(endDateError.classList.contains('is-visible')).toBe(true);
             expect(endDateError.textContent).toBe('Конечная дата не может предшествовать начальной');
         });
     });
 
     describe('Ввод и валидация дат в формате ДД.ММ.ГГГГ ЧЧ:ММ:СС', () => {
-        it('успешно парсит полную дату со временем и отправляет секунды Unix в createEvent', async () => {
-            createEvent.mockResolvedValueOnce({ id: 101, title: 'Событие с точным временем' });
+        it('успешно парсит полную дату со временем и отправляет секунды Unix в запросе fetch', async () => {
+            const mockFetch = vi.fn().mockResolvedValue({
+                ok: true,
+                status: 201,
+                json: async () => ({ id: 101, title: 'Событие с точным временем' }),
+            });
+            vi.stubGlobal('fetch', mockFetch);
+
             container.innerHTML = view.html;
             view.mount(container);
 
@@ -214,16 +268,22 @@ describe('Представление создания исторического
             await Promise.resolve();
             await new Promise((resolve) => setTimeout(resolve, 10));
 
-            expect(createEvent).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    start_date: 1792938600,
-                    end_date: 1792951200,
-                })
-            );
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            const callArgs = mockFetch.mock.calls[0];
+            expect(callArgs[0]).toBe('/api/v1/events/');
+            const sentBody = JSON.parse(callArgs[1].body);
+            expect(sentBody.start_date).toBe(1792938600);
+            expect(sentBody.end_date).toBe(1792951200);
         });
 
         it('успешно парсит дату без указания времени с подстановкой 00:00:00', async () => {
-            createEvent.mockResolvedValueOnce({ id: 102, title: 'Новогоднее событие' });
+            const mockFetch = vi.fn().mockResolvedValue({
+                ok: true,
+                status: 201,
+                json: async () => ({ id: 102, title: 'Новогоднее событие' }),
+            });
+            vi.stubGlobal('fetch', mockFetch);
+
             container.innerHTML = view.html;
             view.mount(container);
 
@@ -237,15 +297,16 @@ describe('Представление создания исторического
             await Promise.resolve();
             await new Promise((resolve) => setTimeout(resolve, 10));
 
-            expect(createEvent).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    start_date: 1767225600,
-                    end_date: null,
-                })
-            );
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            const sentBody = JSON.parse(mockFetch.mock.calls[0][1].body);
+            expect(sentBody.start_date).toBe(1767225600);
+            expect(sentBody.end_date).toBeNull();
         });
 
         it('отклоняет некорректный текстовый формат даты и блокирует отправку', async () => {
+            const mockFetch = vi.fn();
+            vi.stubGlobal('fetch', mockFetch);
+
             container.innerHTML = view.html;
             view.mount(container);
 
@@ -257,14 +318,17 @@ describe('Представление создания исторического
             form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
             await Promise.resolve();
 
-            expect(createEvent).not.toHaveBeenCalled();
+            expect(mockFetch).not.toHaveBeenCalled();
 
             const startDateError = container.querySelector('#event-start-date-error');
-            expect(startDateError.style.display).toBe('block');
+            expect(startDateError.classList.contains('is-visible')).toBe(true);
             expect(startDateError.textContent).toContain('Неверный формат даты');
         });
 
         it('отклоняет несуществующую календарную дату и блокирует сетевой запрос', async () => {
+            const mockFetch = vi.fn();
+            vi.stubGlobal('fetch', mockFetch);
+
             container.innerHTML = view.html;
             view.mount(container);
 
@@ -276,14 +340,17 @@ describe('Представление создания исторического
             form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
             await Promise.resolve();
 
-            expect(createEvent).not.toHaveBeenCalled();
+            expect(mockFetch).not.toHaveBeenCalled();
 
             const startDateError = container.querySelector('#event-start-date-error');
-            expect(startDateError.style.display).toBe('block');
+            expect(startDateError.classList.contains('is-visible')).toBe(true);
             expect(startDateError.textContent).toContain('Неверный формат даты');
         });
 
         it('проверяет хронологический порядок при вводе форматированных дат со временем', async () => {
+            const mockFetch = vi.fn();
+            vi.stubGlobal('fetch', mockFetch);
+
             container.innerHTML = view.html;
             view.mount(container);
 
@@ -296,17 +363,22 @@ describe('Представление создания исторического
             form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
             await Promise.resolve();
 
-            expect(createEvent).not.toHaveBeenCalled();
+            expect(mockFetch).not.toHaveBeenCalled();
 
             const endDateError = container.querySelector('#event-end-date-error');
-            expect(endDateError.style.display).toBe('block');
+            expect(endDateError.classList.contains('is-visible')).toBe(true);
             expect(endDateError.textContent).toBe('Конечная дата не может предшествовать начальной');
         });
     });
 
     describe('Успешная отправка формы', () => {
-        it('вызывает createEvent с валидной структурой данных и выводит ID созданного события', async () => {
-            createEvent.mockResolvedValueOnce({ id: 42, title: 'Тестовое событие' });
+        it('выполняет POST-запрос с валидной структурой и выводит ID созданного события с классом is-visible', async () => {
+            const mockFetch = vi.fn().mockResolvedValue({
+                ok: true,
+                status: 201,
+                json: async () => ({ id: 42, title: 'Основание города' }),
+            });
+            vi.stubGlobal('fetch', mockFetch);
 
             container.innerHTML = view.html;
             view.mount(container);
@@ -322,7 +394,9 @@ describe('Представление создания исторического
             await Promise.resolve();
             await new Promise((resolve) => setTimeout(resolve, 10));
 
-            expect(createEvent).toHaveBeenCalledWith({
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            const sentPayload = JSON.parse(mockFetch.mock.calls[0][1].body);
+            expect(sentPayload).toEqual({
                 title: 'Основание города',
                 start_date: 1000,
                 end_date: 1050,
@@ -333,15 +407,17 @@ describe('Представление создания исторического
             });
 
             const statusMsg = container.querySelector('#form-status-message');
-            expect(statusMsg.style.display).toBe('block');
+            expect(statusMsg.classList.contains('is-visible')).toBe(true);
+            expect(statusMsg.classList.contains('form-status-success')).toBe(true);
             expect(statusMsg.textContent).toContain('42');
             expect(statusMsg.textContent).toContain('Событие успешно создано');
         });
     });
 
     describe('Обработка серверных ошибок', () => {
-        it('отображает общее сообщение об ошибке при отклонении сетевого запроса', async () => {
-            createEvent.mockRejectedValueOnce(new Error("Поле 'title' не может быть пустым"));
+        it('отображает общее сообщение об ошибке при сетевом сбое', async () => {
+            const mockFetch = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+            vi.stubGlobal('fetch', mockFetch);
 
             container.innerHTML = view.html;
             view.mount(container);
@@ -356,18 +432,25 @@ describe('Представление создания исторического
             await new Promise((resolve) => setTimeout(resolve, 10));
 
             const statusMsg = container.querySelector('#form-status-message');
-            expect(statusMsg.style.display).toBe('block');
-            expect(statusMsg.textContent).toContain("Поле 'title' не может быть пустым");
+            expect(statusMsg.classList.contains('is-visible')).toBe(true);
+            expect(statusMsg.classList.contains('form-status-error')).toBe(true);
+            expect(statusMsg.textContent).toContain('Failed to fetch');
         });
 
         it('отображает сервисное уведомление при статусах отказа в доступе 401 и 403', async () => {
-            createEvent.mockRejectedValueOnce({ status: 401 });
+            // Проверка для статуса 401
+            const mockFetch401 = vi.fn().mockResolvedValue({
+                ok: false,
+                status: 401,
+                json: async () => ({ detail: 'Unauthorized' }),
+            });
+            vi.stubGlobal('fetch', mockFetch401);
 
             container.innerHTML = view.html;
             view.mount(container);
 
             const form = container.querySelector('#create-event-form');
-            container.querySelector('#event-title').value = 'Закрытое событие';
+            container.querySelector('#event-title').value = 'Закрытое событие 401';
             container.querySelector('#event-start-date').value = '2000';
             container.querySelector('#event-category').value = 'economy';
 
@@ -376,15 +459,36 @@ describe('Представление создания исторического
             await new Promise((resolve) => setTimeout(resolve, 10));
 
             const statusMsg = container.querySelector('#form-status-message');
-            expect(statusMsg.style.display).toBe('block');
+            expect(statusMsg.classList.contains('is-visible')).toBe(true);
+            expect(statusMsg.classList.contains('form-status-warning')).toBe(true);
+            expect(statusMsg.textContent).toContain('Для публикации требуются права доступа');
+
+            // Проверка для статуса 403
+            const mockFetch403 = vi.fn().mockResolvedValue({
+                ok: false,
+                status: 403,
+                json: async () => ({ detail: 'Forbidden' }),
+            });
+            vi.stubGlobal('fetch', mockFetch403);
+
+            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+            await Promise.resolve();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+
+            expect(statusMsg.classList.contains('is-visible')).toBe(true);
+            expect(statusMsg.classList.contains('form-status-warning')).toBe(true);
             expect(statusMsg.textContent).toContain('Для публикации требуются права доступа');
         });
 
-        it('распределяет ошибки валидации 422 по соответствующим полям ввода', async () => {
-            createEvent.mockRejectedValueOnce({
+        it('распределяет ошибки валидации 422 по полю title с классом is-visible', async () => {
+            const mockFetch = vi.fn().mockResolvedValue({
+                ok: false,
                 status: 422,
-                detail: [{ loc: ['body', 'title'], msg: 'Слишком короткий заголовок' }],
+                json: async () => ({
+                    detail: [{ loc: ['body', 'title'], msg: 'Слишком короткий заголовок' }],
+                }),
             });
+            vi.stubGlobal('fetch', mockFetch);
 
             container.innerHTML = view.html;
             view.mount(container);
@@ -399,13 +503,100 @@ describe('Представление создания исторического
             await new Promise((resolve) => setTimeout(resolve, 10));
 
             const titleError = container.querySelector('#event-title-error');
-            expect(titleError.style.display).toBe('block');
+            expect(titleError.classList.contains('is-visible')).toBe(true);
             expect(titleError.textContent).toBe('Слишком короткий заголовок');
+        });
+
+        it('транслирует индекс media_payload.0.title во вторую физическую строку при пустой первой строке', async () => {
+            container.innerHTML = view.html;
+            view.mount(container);
+
+            const form = container.querySelector('#create-event-form');
+            container.querySelector('#event-title').value = 'Корректное название события';
+            container.querySelector('#event-start-date').value = '1000';
+            container.querySelector('#event-category').value = 'science';
+
+            const addBtn = container.querySelector('#add-media-btn');
+            addBtn.click();
+            addBtn.click();
+
+            const mediaRows = container.querySelectorAll('.form-media-item');
+            expect(mediaRows.length).toBe(2);
+
+            // Первая строка оставляется пустой и в полезную нагрузку не попадает
+            mediaRows[0].querySelector('.form-media-url').value = '';
+            mediaRows[0].querySelector('.form-media-title').value = '';
+
+            // Вторая строка заполняется и становится элементом полезной нагрузки с индексом 0
+            mediaRows[1].querySelector('.form-media-type').value = 'video';
+            mediaRows[1].querySelector('.form-media-url').value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+            mediaRows[1].querySelector('.form-media-title').value = 'Вторая подпись';
+
+            const mockFetch = vi.fn().mockResolvedValue({
+                ok: false,
+                status: 422,
+                json: async () => ({
+                    detail: [
+                        { loc: ['body', 'media_payload', 0, 'title'], msg: 'Ошибка подписи медиа' },
+                    ],
+                }),
+            });
+            vi.stubGlobal('fetch', mockFetch);
+
+            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+            await Promise.resolve();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+
+            // Проверка, что первая физическая строка не получила ошибку
+            const row0Error = mediaRows[0].querySelector('.form-media-item-error');
+            expect(row0Error.classList.contains('is-visible')).toBe(false);
+
+            // Проверка, что ошибка оттранслировалась во вторую физическую строку формы
+            const row1Error = mediaRows[1].querySelector('.form-media-item-error');
+            expect(row1Error.classList.contains('is-visible')).toBe(true);
+            expect(row1Error.textContent).toBe('Ошибка подписи медиа');
+            expect(row1Error.dataset.errorField).toBe('title');
+
+            // Заголовок события не должен быть затронут
+            const titleError = container.querySelector('#event-title-error');
+            expect(titleError.classList.contains('is-visible')).toBe(false);
+            expect(titleError.textContent).toBe('');
+        });
+
+        it('выводит нераспознанные ошибки 422 в блок статуса вместе с полным путем loc и классом is-visible', async () => {
+            const mockFetch = vi.fn().mockResolvedValue({
+                ok: false,
+                status: 422,
+                json: async () => ({
+                    detail: [{ loc: ['body', 'custom_section', 'subfield'], msg: 'Неизвестная ошибка схемы' }],
+                }),
+            });
+            vi.stubGlobal('fetch', mockFetch);
+
+            container.innerHTML = view.html;
+            view.mount(container);
+
+            const form = container.querySelector('#create-event-form');
+            container.querySelector('#event-title').value = 'Событие с неизвестной ошибкой';
+            container.querySelector('#event-start-date').value = '1000';
+            container.querySelector('#event-category').value = 'science';
+
+            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+            await Promise.resolve();
+            await new Promise((resolve) => setTimeout(resolve, 10));
+
+            const statusMsg = container.querySelector('#form-status-message');
+            expect(statusMsg.classList.contains('is-visible')).toBe(true);
+            expect(statusMsg.classList.contains('form-status-error')).toBe(true);
+            expect(statusMsg.textContent).toContain('body.custom_section.subfield: Неизвестная ошибка схемы');
         });
     });
 
     describe('Размонтирование представления unmount', () => {
         it('уничтожает редактор Markdown и деактивирует слушатели событий', () => {
+            const mockFetch = vi.fn();
+            vi.stubGlobal('fetch', mockFetch);
+
             container.innerHTML = view.html;
             view.mount(container);
 
@@ -422,9 +613,8 @@ describe('Представление создания исторического
             addBtn.click();
             expect(container.querySelectorAll('.form-media-item').length).toBe(0);
 
-            createEvent.mockClear();
             form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-            expect(createEvent).not.toHaveBeenCalled();
+            expect(mockFetch).not.toHaveBeenCalled();
         });
     });
 });

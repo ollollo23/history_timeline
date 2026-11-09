@@ -2,7 +2,8 @@
 Модульные тесты схем валидации и сериализации Pydantic v2.
 Проверяет контракты EventCreate, EventUpdate, EventResponse,
 EventRangeResponse, EventChildrenPage, MediaItem, MediaPayload,
-HealthResponse, а также параметры конфигурации Settings без обращения к базе данных.
+MediaItemOut, MediaPayloadOut, HealthResponse, а также параметры
+конфигурации Settings без обращения к базе данных.
 """
 
 from datetime import datetime
@@ -10,9 +11,10 @@ from datetime import datetime
 import pytest
 from pydantic import ValidationError
 
-from app.core.config.config import settings
 from app.core.constants import (
     EVENT_DESCRIPTION_MAX_LENGTH,
+    MEDIA_TITLE_MAX_LENGTH,
+    MEDIA_URL_MAX_LENGTH,
     TIMELINE_MAX_TIMESTAMP,
     TIMELINE_MIN_TIMESTAMP,
 )
@@ -26,7 +28,12 @@ from app.schemas.event import (
     EventUpdate,
 )
 from app.schemas.health import HealthResponse
-from app.schemas.media import MediaItem, MediaPayload
+from app.schemas.media import (
+    MediaItem,
+    MediaItemOut,
+    MediaPayload,
+    MediaPayloadOut,
+)
 
 # --- Тестирование схемы создания события EventCreate ---
 
@@ -372,17 +379,228 @@ def test_event_response_tolerates_oversized_description() -> None:
 
 
 @pytest.mark.unit
-def test_settings_description_limit_and_embed_hosts() -> None:
+def test_event_response_tolerates_legacy_media_payload() -> None:
     """
-    Проверка корректности параметров лимита описания и списка хостов в синглтоне Settings.
+    Проверка успешной десериализации через EventResponse.model_validate
+    массива media_payload с видео на произвольный хост и provider='direct',
+    аудио по незащищенному протоколу HTTP, ссылкой на YouTube с нестандартным идентификатором
+    и ссылкой с provider='youtube', с подтверждением неизменности всех значений
+    и отбрасыванием недокументированных полей благодаря extra='ignore'.
     """
-    assert settings.event_description_max_length == 20000
-    assert isinstance(settings.embed_allowed_hosts, list)
-    for host in ("youtube.com", "rutube.ru", "vk.com", "music.yandex.ru"):
-        assert host in settings.embed_allowed_hosts
+    now = datetime.now()
+    legacy_items = [
+        {
+            "media_type": "video",
+            "url": "http://arbitrary-untrusted-host.org/stream/video.mp4",
+            "title": "Устаревшее видео",
+            "provider": "direct",
+            "embed_url": "http://arbitrary-untrusted-host.org/embed/1",
+            "legacy_extra_field": 12345,
+        },
+        {
+            "media_type": "audio",
+            "url": "http://legacy-archive.example.org/lecture.mp3",
+            "title": "HTTP аудиозапись",
+            "provider": "direct",
+            "embed_url": None,
+        },
+        {
+            "media_type": "video",
+            "url": "https://www.youtube.com/watch?v=short_id_7",
+            "title": "YouTube с коротким ID",
+            "provider": "youtube",
+            "embed_url": "https://www.youtube-nocookie.com/embed/short_id_7",
+        },
+        {
+            "media_type": "link",
+            "url": "https://youtube.com/channel/custom",
+            "title": "Ссылка на канал",
+            "provider": "youtube",
+            "embed_url": None,
+        },
+    ]
+
+    payload = {
+        "id": 101,
+        "title": "Событие с архивными медиа",
+        "description": "Тестовое описание",
+        "start_date": 1000,
+        "end_date": None,
+        "category": EventCategory.CULTURE.value,
+        "rank": EventRank.YEAR,
+        "parent_id": None,
+        "source": None,
+        "calendar_system": CalendarSystem.GREGORIAN_PROLEPTIC,
+        "media_payload": legacy_items,
+        "status": EventStatus.APPROVED,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    event_response = EventResponse.model_validate(payload)
+
+    assert event_response.media_payload is not None
+    assert len(event_response.media_payload) == 4
+    assert all(isinstance(item, MediaItemOut) for item in event_response.media_payload)
+
+    # Элемент 0: видео с прямым провайдером и отброшенным дополнительным полем
+    item_0 = event_response.media_payload[0]
+    assert item_0.media_type == "video"
+    assert item_0.url == "http://arbitrary-untrusted-host.org/stream/video.mp4"
+    assert item_0.provider == "direct"
+    assert item_0.embed_url == "http://arbitrary-untrusted-host.org/embed/1"
+    assert item_0.title == "Устаревшее видео"
+    assert not hasattr(item_0, "legacy_extra_field")
+
+    # Элемент 1: прямое аудио по HTTP
+    item_1 = event_response.media_payload[1]
+    assert item_1.media_type == "audio"
+    assert item_1.url == "http://legacy-archive.example.org/lecture.mp3"
+    assert item_1.provider == "direct"
+    assert item_1.embed_url is None
+
+    # Элемент 2: видео YouTube с нестандартным идентификатором
+    item_2 = event_response.media_payload[2]
+    assert item_2.media_type == "video"
+    assert item_2.url == "https://www.youtube.com/watch?v=short_id_7"
+    assert item_2.provider == "youtube"
+    assert item_2.embed_url == "https://www.youtube-nocookie.com/embed/short_id_7"
+
+    # Элемент 3: внешняя ссылка с провайдером youtube
+    item_3 = event_response.media_payload[3]
+    assert item_3.media_type == "link"
+    assert item_3.url == "https://youtube.com/channel/custom"
+    assert item_3.provider == "youtube"
+    assert item_3.embed_url is None
+
+    # Валидация через EventRangeResponse с сохранением media_payload и расчетом счетчика
+    range_response = EventRangeResponse.model_validate(payload)
+    assert range_response.media_payload is not None
+    assert len(range_response.media_payload) == 4
+    assert range_response.collapsed_children_count == 0
+
+
+@pytest.mark.unit
+def test_event_description_max_length_constant() -> None:
+    """
+    Проверка значения системной константы максимальной длины описания исторического события.
+    """
+    assert EVENT_DESCRIPTION_MAX_LENGTH == 20000
 
 
 # --- Тестирование схем медиа-данных и мониторинга ---
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "control_char, char_name",
+    [("\x09", "табуляция"), ("\x0a", "перевод строки")],
+)
+def test_media_item_rejects_control_characters_in_raw_url(
+    control_char: str, char_name: str
+) -> None:
+    """
+    Проверка блокировки управляющих символов ASCII (0x09, 0x0A) валидатором validate_raw_url
+    до парсинга AnyHttpUrl с генерацией нормативного сообщения об ошибке.
+    """
+    url_with_control = f"https://www.youtube.com/watch?v=dQw4w{control_char}9WgXcQ"
+    with pytest.raises(ValidationError) as exc_info:
+        MediaItem(media_type="video", url=url_with_control)
+
+    assert "URL содержит недопустимые управляющие символы." in str(exc_info.value)
+
+
+@pytest.mark.unit
+def test_media_payload_out_filters_corrupted_elements() -> None:
+    """
+    Проверка реализации паттерна Tolerant Reader в MediaPayloadOut.
+    Отбрасывает не-словари, элементы без обязательных ключей url/media_type,
+    а также записи с нестроковыми типами этих полей с сохранением порядка валидных элементов.
+    """
+    raw_list = [
+        {
+            "media_type": "video",
+            "url": "https://example.com/v1.mp4",
+            "title": "Видео 1",
+        },
+        {"media_type": "video", "title": "Без URL"},
+        {"url": "https://example.com/notype.mp4"},
+        "corrupted_string",
+        12345,
+        None,
+        [1, 2],
+        {"media_type": "audio", "url": 99999},
+        {"media_type": 123, "url": "https://example.com/a.mp3"},
+        {
+            "media_type": "audio",
+            "url": "https://example.com/a2.mp3",
+            "title": "Аудио 2",
+        },
+    ]
+
+    payload = MediaPayloadOut.model_validate(raw_list)
+    assert len(payload.root) == 2
+    assert payload.root[0].url == "https://example.com/v1.mp4"
+    assert payload.root[0].media_type == "video"
+    assert payload.root[1].url == "https://example.com/a2.mp3"
+    assert payload.root[1].media_type == "audio"
+
+
+@pytest.mark.unit
+def test_media_payload_out_non_list_input() -> None:
+    """
+    Проверка безопасной десериализации не-списковых структур данных в MediaPayloadOut.
+    Не-списки трансформируются в пустой список без возбуждения исключений.
+    """
+    for invalid_input in ("not_a_list", 12345, None):
+        payload = MediaPayloadOut.model_validate(invalid_input)
+        assert payload.root == []
+
+
+@pytest.mark.unit
+def test_event_response_tolerates_corrupted_media_payload() -> None:
+    """
+    Проверка устойчивости EventResponse к структурно поврежденным записям media_payload в базе данных.
+    Исключает падения сервера с ошибкой HTTP 500 при сериализации событий.
+    """
+    now = datetime.now()
+    corrupted_items = [
+        "not_a_dict",
+        {"media_type": "video"},
+        {"url": 12345, "media_type": "video"},
+        {
+            "media_type": "video",
+            "url": "https://example.com/valid.mp4",
+            "title": "Корректное видео",
+        },
+    ]
+    payload = {
+        "id": 102,
+        "title": "Событие с поврежденным media_payload",
+        "description": "Описание",
+        "start_date": 1000,
+        "end_date": None,
+        "category": EventCategory.CULTURE.value,
+        "rank": EventRank.YEAR,
+        "parent_id": None,
+        "source": None,
+        "calendar_system": CalendarSystem.GREGORIAN_PROLEPTIC,
+        "media_payload": corrupted_items,
+        "status": EventStatus.APPROVED,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+    event_response = EventResponse.model_validate(payload)
+    assert event_response.media_payload is not None
+    assert len(event_response.media_payload) == 1
+    assert event_response.media_payload[0].url == "https://example.com/valid.mp4"
+
+    # Проверка десериализации события со строковым media_payload вместо списка
+    payload_str_media = {**payload, "media_payload": "corrupted_non_list"}
+    event_str_response = EventResponse.model_validate(payload_str_media)
+    assert event_str_response.media_payload is not None
+    assert len(event_str_response.media_payload) == 0
 
 
 @pytest.mark.unit
@@ -679,8 +897,8 @@ def test_media_item_client_embed_url_is_ignored_and_overwritten() -> None:
     # 1. Попытка передачи поддельного iframe-URL для YouTube
     video_payload = {
         "media_type": "video",
-        "url": "https://youtu.be/dQw4w9WgXcQ",
-        "embed_url": "https://evil-hacker.com/iframe",
+        "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+        "embed_url": "https://evil.example.com/embed/hack",
     }
     item_video = MediaItem.model_validate(video_payload)
     assert item_video.embed_url == "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
@@ -689,10 +907,19 @@ def test_media_item_client_embed_url_is_ignored_and_overwritten() -> None:
     image_payload = {
         "media_type": "image",
         "url": "https://example.com/pic.png",
-        "embed_url": "https://evil.com",
+        "embed_url": "https://evil.example.com/embed/hack",
     }
     item_image = MediaItem.model_validate(image_payload)
     assert item_image.embed_url is None
+
+    # 3. Попытка передачи embed_url для внешней ссылки
+    link_payload = {
+        "media_type": "link",
+        "url": "https://example.com/page",
+        "embed_url": "https://evil.example.com/embed/hack",
+    }
+    item_link = MediaItem.model_validate(link_payload)
+    assert item_link.embed_url is None
 
 
 @pytest.mark.unit
@@ -706,8 +933,8 @@ def test_media_item_embed_url_tampering_protection_in_event_schemas() -> None:
     item_yt = MediaItem.model_validate(
         {
             "media_type": "video",
-            "url": "https://youtu.be/dQw4w9WgXcQ",
-            "embed_url": "https://evil-attacker.org/hack",
+            "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "embed_url": "https://evil.example.com/embed/hack",
         }
     )
     assert item_yt.embed_url == "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
@@ -717,7 +944,7 @@ def test_media_item_embed_url_tampering_protection_in_event_schemas() -> None:
         {
             "media_type": "audio",
             "url": "https://cdn.example.org/audio.mp3",
-            "embed_url": "https://evil.com/fake",
+            "embed_url": "https://evil.example.com/embed/hack",
         }
     )
     assert item_audio.embed_url is None
@@ -727,7 +954,7 @@ def test_media_item_embed_url_tampering_protection_in_event_schemas() -> None:
         {
             "media_type": "link",
             "url": "https://example.com/page",
-            "embed_url": "https://evil.com",
+            "embed_url": "https://evil.example.com/embed/hack",
         }
     )
     assert item_link.embed_url is None
@@ -740,8 +967,8 @@ def test_media_item_embed_url_tampering_protection_in_event_schemas() -> None:
         "media_payload": [
             {
                 "media_type": "video",
-                "url": "https://youtu.be/dQw4w9WgXcQ",
-                "embed_url": "https://evil.com",
+                "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "embed_url": "https://evil.example.com/embed/hack",
             }
         ],
     }
@@ -757,8 +984,8 @@ def test_media_item_embed_url_tampering_protection_in_event_schemas() -> None:
         "media_payload": [
             {
                 "media_type": "video",
-                "url": "https://youtu.be/dQw4w9WgXcQ",
-                "embed_url": "https://evil.com",
+                "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "embed_url": "https://evil.example.com/embed/hack",
             }
         ]
     }
@@ -768,6 +995,81 @@ def test_media_item_embed_url_tampering_protection_in_event_schemas() -> None:
         event_update.media_payload[0].embed_url
         == "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
     )
+
+
+@pytest.mark.unit
+def test_media_item_url_max_length_boundary() -> None:
+    """
+    Проверка граничных условий максимальной длины URL медиа-вложения (MEDIA_URL_MAX_LENGTH = 2048).
+    URL длиной ровно 2048 символов валидируется успешно, длина 2049 символов вызывает ValidationError.
+    """
+    prefix = "https://cdn.example.org/audio/"  # 30 символов
+    suffix = ".mp3"  # 4 символа
+    filler_len = MEDIA_URL_MAX_LENGTH - len(prefix) - len(suffix)  # 2048 - 34 = 2014
+
+    # 1. Валидный адрес прямого аудиофайла предельной длины ровно 2048 символов
+    url_2048 = f"{prefix}{'a' * filler_len}{suffix}"
+    assert len(url_2048) == MEDIA_URL_MAX_LENGTH
+
+    item = MediaItem(media_type="audio", url=url_2048)
+    assert str(item.url) == url_2048
+    assert item.provider == "direct"
+
+    # 2. Превышение длины URL ровно на 1 символ (2049 символов) вызывает ошибку валидации
+    url_2049 = f"{prefix}{'a' * (filler_len + 1)}{suffix}"
+    assert len(url_2049) == MEDIA_URL_MAX_LENGTH + 1
+
+    with pytest.raises(ValidationError) as exc_info:
+        MediaItem(media_type="audio", url=url_2049)
+
+    assert "2048" in str(exc_info.value)
+
+
+@pytest.mark.unit
+def test_media_payload_twenty_items_with_max_length_urls_accepted() -> None:
+    """
+    Проверка успешного принятия коллекции из ровно 20 элементов медиа предельной длины URL (2048)
+    и предельной длины заголовка (MEDIA_TITLE_MAX_LENGTH = 255) в MediaPayload и EventCreate,
+    а также проверка отклонения заголовка длиной 256 символов.
+    """
+    prefix = "https://cdn.example.org/audio/"
+    suffix = ".mp3"
+    url_2048 = f"{prefix}{'a' * (MEDIA_URL_MAX_LENGTH - 34)}{suffix}"
+    title_255 = "T" * MEDIA_TITLE_MAX_LENGTH
+
+    # Формирование списка из ровно 20 элементов с предельными параметрами
+    items_20 = [
+        {
+            "media_type": "audio",
+            "url": url_2048,
+            "title": title_255,
+        }
+        for _ in range(20)
+    ]
+
+    # 1. Проверка валидации коллекции через модель MediaPayload
+    payload_20 = MediaPayload.model_validate(items_20)
+    assert len(payload_20) == 20
+
+    # 2. Проверка валидации внутри создания события EventCreate
+    event_create = EventCreate(
+        title="Событие с предельными медиа-вложениями",
+        start_date=1000,
+        category=EventCategory.SCIENCE,
+        media_payload=items_20,
+    )
+    assert event_create.media_payload is not None
+    assert len(event_create.media_payload) == 20
+
+    # 3. Проверка отклонения заголовка длиной 256 символов (MEDIA_TITLE_MAX_LENGTH + 1)
+    title_256 = "T" * (MEDIA_TITLE_MAX_LENGTH + 1)
+    with pytest.raises(ValidationError) as exc_info:
+        MediaItem(
+            media_type="audio",
+            url=url_2048,
+            title=title_256,
+        )
+    assert "title" in str(exc_info.value)
 
 
 @pytest.mark.unit

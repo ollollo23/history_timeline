@@ -201,7 +201,7 @@ export function createMediaEmbed(mediaItem, options = {}) {
 
     /**
      * Метод утилизации компонента: останавливает активное воспроизведение,
-     * очищает внешние сетевые фреймы и снимает зарегистрированные обработчики событий.
+     * очищает внешние сетевые фреймы и сбрасывает состояние медиадекодера.
      */
     function destroy() {
         if (playBtnEl && onPlayClick) {
@@ -228,7 +228,14 @@ export function createMediaEmbed(mediaItem, options = {}) {
             } catch {
                 // Игнорируем исключения при попытке паузы незапущенного аудио
             }
-            audioEl.setAttribute('src', '');
+            audioEl.removeAttribute('src');
+            try {
+                if (typeof audioEl.load === 'function') {
+                    audioEl.load();
+                }
+            } catch {
+                // Игнорируем исключения при вызове сброса декодера в тестовых окружениях
+            }
             if (audioEl.parentNode) {
                 audioEl.parentNode.removeChild(audioEl);
             }

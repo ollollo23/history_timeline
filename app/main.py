@@ -4,7 +4,7 @@
 стек middleware, раздачу статики и изолированный fallback для SPA-маршрутизации.
 """
 
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -26,6 +26,7 @@ from app.core.exceptions import (
     InvalidParentRankError,
 )
 from app.core.logger import logger, setup_logging
+from app.middleware.body_size import BodySizeLimitMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 
 # Первичная инициализация структурированного логирования приложения
@@ -147,46 +148,26 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
 
 # --- Стек Middleware ---
 
+# В Starlette слои middleware регистрируются через user_middleware.insert(0, ...),
+# поэтому порядок их сборки инвертирован относительно последовательности вызовов:
+# Слой, зарегистрированный первым (BodySizeLimitMiddleware), оказывается самым внутренним,
+# а слой, зарегистрированный последним (SecurityHeadersMiddleware), становится внешней оболочкой.
+#
+# Порядок прохождения входящего HTTP-запроса от клиента:
+# 1. SecurityHeadersMiddleware — внешняя граница; встречает запрос первым и гарантированно
+#    снабжает заголовками безопасности все исходящие ответы (включая ошибку 413 от BodySizeLimit).
+# 2. GZipMiddleware — сжатие исходящих ответов размером более 1000 байт.
+# 3. CORSMiddleware — заголовки совместного использования ресурсов между источниками.
+# 4. BodySizeLimitMiddleware — внутренний барьер перед обработчиками эндпоинтов; выполняет
+#    предвалидацию Content-Length и потоковый подсчет байтов тела входящего запроса.
 
-@app.middleware("http")
-async def validate_request_body_size(
-    request: Request,
-    call_next: Callable[[Request], Awaitable[Response]],
-) -> Response:
-    """
-    Middleware валидации предельного размера тела HTTP-запроса для защиты от атак типа DoS.
-    Отклоняет запросы, превышающие settings.max_request_body_bytes, до начала вычитывания сокета.
-
-    Известное ограничение:
-    При передаче полезной нагрузки с заголовком Transfer-Encoding: chunked заголовок
-    Content-Length в HTTP-запросе отсутствует, в связи с чем предварительная проверка
-    размера тела не применяется. Полноценная защита от DoS-атак с потоковой передачей
-    требует итеративного подсчета прочитанных байтов на уровне ASGI-конвейера и вынесена
-    в спринт оптимизации инфраструктуры.
-    """
-    content_length = request.headers.get("content-length")
-    if (
-        content_length is not None
-        and content_length.isdigit()
-        and int(content_length) > settings.max_request_body_bytes
-    ):
-        return JSONResponse(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            content={"detail": "Размер тела запроса превышает допустимый лимит."},
-        )
-    return await call_next(request)
-
-
-# Установка заголовков безопасности HTTP и политики Content Security Policy (CSP)
-app.add_middleware(SecurityHeadersMiddleware)
-
-# Сжатие ответов, превышающих 1000 байт, алгоритмом Gzip для экономии трафика
+# 1. Потоковый контроль предельного размера тела входящего запроса (защита от DoS)
 app.add_middleware(
-    GZipMiddleware,
-    minimum_size=1000,
+    BodySizeLimitMiddleware,
+    max_body_bytes=settings.max_request_body_bytes,
 )
 
-# Настройка правил совместного использования ресурсов между разными источниками (CORS)
+# 2. Настройка правил совместного использования ресурсов между разными источниками (CORS)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -194,6 +175,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 3. Сжатие ответов, превышающих 1000 байт, алгоритмом Gzip для экономии трафика
+app.add_middleware(
+    GZipMiddleware,
+    minimum_size=1000,
+)
+
+# 4. Установка заголовков безопасности HTTP и политики Content Security Policy (CSP)
+app.add_middleware(SecurityHeadersMiddleware)
 
 
 # --- Маршрутизация API и статические ресурсы ---

@@ -2,7 +2,7 @@
  * Модульные тесты клиентского сетевого сервиса api.js.
  * Проверяет формирование URL-маршрутов, разбор постраничных ответов дочерних событий,
  * сценарии прерывания запросов внешними сигналами и таймаутами,
- * а также обработку ошибок REST API через parseApiError.
+ * а также обработку ошибок REST API через класс ApiError.
  */
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -12,6 +12,7 @@ import {
     fetchEventById,
     createRequestSignal,
     API_REQUEST_TIMEOUT_MS,
+    ApiError,
 } from '../../frontend/js/services/api.js';
 
 describe('Клиентский сетевой сервис (api.js)', () => {
@@ -85,13 +86,20 @@ describe('Клиентский сетевой сервис (api.js)', () => {
         });
         vi.stubGlobal('fetch', mockFetch);
 
-        await expect(
-            fetchEventChildren(1, 0, 100, controller.signal)
-        ).rejects.toMatchObject({ name: 'AbortError' });
+        let caughtError = null;
+        try {
+            await fetchEventChildren(1, 0, 100, controller.signal);
+        } catch (err) {
+            caughtError = err;
+        }
+
+        expect(caughtError).toBeInstanceOf(ApiError);
+        expect(caughtError.status).toBeNull();
+        expect(caughtError.cause).toBeInstanceOf(DOMException);
+        expect(caughtError.cause.name).toBe('AbortError');
     });
 
     it('прерывает запрос по таймауту с ошибкой TimeoutError', async () => {
-        // Создание сигнала с коротким таймаутом 15 мс для тестирования на реальных таймерах
         const shortTimeoutSignal = createRequestSignal(null, 15);
         expect(shortTimeoutSignal).toBeInstanceOf(AbortSignal);
 
@@ -108,15 +116,38 @@ describe('Клиентский сетевой сервис (api.js)', () => {
         });
         vi.stubGlobal('fetch', mockFetch);
 
-        const requestPromise = fetchEventById(99, shortTimeoutSignal);
+        let caughtError = null;
+        try {
+            await fetchEventById(99, shortTimeoutSignal);
+        } catch (err) {
+            caughtError = err;
+        }
 
-        await expect(requestPromise).rejects.toSatisfy((err) => {
-            return (
-                err?.name === 'TimeoutError' ||
-                err?.reason?.name === 'TimeoutError' ||
-                String(err).includes('TimeoutError')
-            );
-        });
+        expect(caughtError).toBeInstanceOf(ApiError);
+        expect(caughtError.status).toBeNull();
+        expect(
+            caughtError.cause?.name === 'TimeoutError' ||
+            String(caughtError.cause).includes('TimeoutError')
+        ).toBe(true);
+    });
+
+    it('оборачивает сетевой сбой в ApiError со статусом null и сохранением cause', async () => {
+        const networkError = new TypeError('Failed to fetch');
+        const mockFetch = vi.fn().mockRejectedValue(networkError);
+        vi.stubGlobal('fetch', mockFetch);
+
+        let caughtError = null;
+        try {
+            await fetchEventById(1);
+        } catch (err) {
+            caughtError = err;
+        }
+
+        expect(caughtError).toBeInstanceOf(ApiError);
+        expect(caughtError.name).toBe('ApiError');
+        expect(caughtError.status).toBeNull();
+        expect(caughtError.cause).toBeInstanceOf(TypeError);
+        expect(caughtError.cause.message).toBe('Failed to fetch');
     });
 
     describe('обработка и разбор ошибок API через parseApiError', () => {
@@ -128,7 +159,18 @@ describe('Клиентский сетевой сервис (api.js)', () => {
             });
             vi.stubGlobal('fetch', mockFetch);
 
-            await expect(fetchEventById(999)).rejects.toThrow('Историческое событие не найдено');
+            let caughtError = null;
+            try {
+                await fetchEventById(999);
+            } catch (err) {
+                caughtError = err;
+            }
+
+            expect(caughtError).toBeInstanceOf(ApiError);
+            expect(caughtError.name).toBe('ApiError');
+            expect(caughtError.status).toBe(404);
+            expect(caughtError.detail).toBe('Историческое событие не найдено');
+            expect(caughtError.message).toBe('Историческое событие не найдено');
         });
 
         it('собирает массив сообщений валидации Pydantic при ошибке HTTP 422', async () => {
@@ -144,22 +186,43 @@ describe('Клиентский сетевой сервис (api.js)', () => {
             });
             vi.stubGlobal('fetch', mockFetch);
 
-            await expect(
-                fetchEventsInRange(0, 1000)
-            ).rejects.toThrow('Field required, Input should be greater than 0');
+            let caughtError = null;
+            try {
+                await fetchEventsInRange(0, 1000);
+            } catch (err) {
+                caughtError = err;
+            }
+
+            expect(caughtError).toBeInstanceOf(ApiError);
+            expect(caughtError.name).toBe('ApiError');
+            expect(caughtError.status).toBe(422);
+            expect(Array.isArray(caughtError.detail)).toBe(true);
+            expect(caughtError.detail).toHaveLength(2);
+            expect(caughtError.message).toBe('Field required, Input should be greater than 0');
         });
 
-        it('возвращает fallbackMessage по умолчанию при невалидном ответе JSON', async () => {
+        it('возвращает fallbackMessage по умолчанию при невалидном ответе JSON и статусе 500', async () => {
             const mockFetch = vi.fn().mockResolvedValue({
                 ok: false,
-                status: 502,
+                status: 500,
                 json: async () => {
-                    throw new Error('Unexpected token < in JSON at position 0');
+                    throw new Error('Internal Server Error HTML');
                 },
             });
             vi.stubGlobal('fetch', mockFetch);
 
-            await expect(fetchEventById(999)).rejects.toThrow('Событие с id=999 не найдено');
+            let caughtError = null;
+            try {
+                await fetchEventById(999);
+            } catch (err) {
+                caughtError = err;
+            }
+
+            expect(caughtError).toBeInstanceOf(ApiError);
+            expect(caughtError.name).toBe('ApiError');
+            expect(caughtError.status).toBe(500);
+            expect(caughtError.detail).toBeNull();
+            expect(caughtError.message).toBe('Событие с id=999 не найдено');
         });
     });
 });

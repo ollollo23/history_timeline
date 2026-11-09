@@ -1,0 +1,54 @@
+{
+  "input_hosts_by_provider": {
+    "youtube": [
+      "youtube.com",
+      "www.youtube.com",
+      "m.youtube.com",
+      "youtu.be",
+      "youtube-nocookie.com",
+      "www.youtube-nocookie.com"
+    ],
+    "vk": [
+      "vk.com",
+      "www.vk.com",
+      "vk.ru",
+      "www.vk.ru",
+      "vkvideo.ru",
+      "www.vkvideo.ru"
+    ],
+    "rutube": [
+      "rutube.ru",
+      "www.rutube.ru"
+    ],
+    "yandex": [
+      "music.yandex.ru",
+      "www.music.yandex.ru",
+      "music.yandex.com",
+      "www.music.yandex.com"
+    ]
+  },
+  "embed_hosts_by_provider": {
+    "youtube": [
+      "youtube-nocookie.com",
+      "www.youtube-nocookie.com"
+    ],
+    "rutube": [
+      "rutube.ru"
+    ],
+    "vk": [
+      "vk.com"
+    ],
+    "yandex": [
+      "music.yandex.ru"
+    ]
+  },
+  "canonical_embed_host_by_provider": {
+    "youtube": "www.youtube-nocookie.com",
+    "vk": "vk.com",
+    "rutube": "rutube.ru",
+    "yandex": "music.yandex.ru"
+  },
+  "media_url_max_length": 2048,
+  "media_title_max_length": 255,
+  "event_description_max_length": 20000
+}

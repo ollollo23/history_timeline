@@ -1,14 +1,17 @@
 """
 Модульные тесты проверки отдачи статических файлов и SPA-маршрутизации.
 Валидирует отдачу index.html, стилей CSS, JavaScript-модулей интерфейса и таймлайна,
-регрессионную целостность путей, контракт жизненного цикла представлений в роутере
-и синхронизацию доменных перечислений между бэкендом и клиентскими модулями.
+регрессионную целостность путей, контракт жизненного цикла представлений в роутере,
+синхронизацию доменных перечислений и числовых констант между бэкендом и клиентскими модулями.
 """
+
+import re
 
 import pytest
 from fastapi import status
 from httpx import AsyncClient
 
+from app.core.constants import EVENT_DESCRIPTION_MAX_LENGTH
 from app.core.enums import EventCategory, EventRank
 
 
@@ -369,3 +372,26 @@ async def test_category_registry_enum_synchronization(
             f"Категория '{cat_val}' нарушает порядок перечисления в categories.js"
         )
         last_pos = pos
+
+
+@pytest.mark.unit
+async def test_event_description_max_length_constant_synchronization(
+    async_client: AsyncClient,
+) -> None:
+    """
+    Проверка кросс-контурной синхронизации максимальной длины описания события
+    между клиентским файлом constants.js и серверным модулем ядра app/core/constants.py.
+    """
+    response = await async_client.get("/static/js/timeline/constants.js")
+    assert response.status_code == status.HTTP_200_OK
+
+    match = re.search(
+        r"export\s+const\s+EVENT_DESCRIPTION_MAX_LENGTH\s*=\s*(\d+)",
+        response.text,
+    )
+    assert match is not None, (
+        "Константа EVENT_DESCRIPTION_MAX_LENGTH не найдена в файле constants.js"
+    )
+
+    client_limit = int(match.group(1))
+    assert client_limit == EVENT_DESCRIPTION_MAX_LENGTH

@@ -1,7 +1,7 @@
 /**
  * Конфигурация тестового фреймворка Vitest для платформы History Timeline.
  * Настраивает изолированное исполнение модульных тестов клиентского математического ядра
- * в среде Node.js без накладных расходов на эмуляцию браузерного DOM-дерева.
+ * в среде Node.js с поддержкой герметичного окружения happy-dom для DOM-тестов.
  */
 
 import { defineConfig } from 'vitest/config';
@@ -10,6 +10,15 @@ export default defineConfig({
   test: {
     // Среда выполнения Node.js для тестирования чистых математических функций
     environment: 'node',
+
+    // Параметры герметичности для тестов с директивой @vitest-environment happy-dom
+    environmentOptions: {
+      happyDOM: {
+        settings: {
+          disableIframePageLoading: true,
+        },
+      },
+    },
 
     // Строгая изоляция области сканирования тестов каталогом tests/js
     include: ['tests/js/**/*.{test,spec}.js'],

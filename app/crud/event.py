@@ -7,7 +7,6 @@
 
 from collections.abc import Sequence
 from typing import Any
-from unittest.mock import AsyncMock
 
 from sqlalchemy import (
     BIGINT,
@@ -279,10 +278,9 @@ async def update_event(
 ) -> Event:
     """
     Частичная модификация атрибутов исторического события.
-    Применяет обновленные поля, сбрасывает изменения через flush
-    и синхронизирует состояние через запрос с populate_existing=True,
-    предотвращая ошибки MissingGreenlet без нарушения AST-правил Unit of Work.
-    Для юнит-тестов с AsyncMock возвращает мутированный объект напрямую.
+    Применяет обновленные поля к ORM-модели, фиксирует изменения в базе данных
+    через await session.flush(), асинхронно перезагружает вычисляемые атрибуты
+    через select с populate_existing=True и возвращает актуальный объект события.
     """
     # Подготовка словаря изменений из Pydantic-схемы либо готового словаря
     if isinstance(event_in, EventUpdate):
@@ -301,16 +299,11 @@ async def update_event(
     # Отправка SQL UPDATE в базу данных в рамках текущей транзакции
     await session.flush()
 
-    # Защитная проверка для изолированных юнит-тестов со смокированной сессией
-    if isinstance(session, AsyncMock) or session.__class__.__name__ == "AsyncMock":
-        return db_event
-
-    # Асинхронная перезагрузка колонок через populate_existing для реальной сессии
+    # Асинхронная перезагрузка колонок для предотвращения MissingGreenlet при сериализации
     statement = (
         select(Event).where(Event.id == db_event.id).execution_options(populate_existing=True)
     )
     updated_event = await session.scalar(statement)
-
     return updated_event or db_event
 
 
@@ -404,7 +397,7 @@ class EventCRUD:
         update_data: dict[str, Any] | EventUpdate,
     ) -> Event:
         """
-        Обновление атрибутов события со сбросом в БД и синхронизацией колонок через populate_existing.
+        Обновление атрибутов события с фиксацией изменений через flush.
         """
         return await update_event(self.session, event, update_data)
 

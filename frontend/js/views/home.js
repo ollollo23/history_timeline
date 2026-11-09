@@ -3,7 +3,8 @@
  * Реализует контракт жизненного цикла SPA-представлений платформы History Timeline:
  * декларативную HTML-разметку, фазу монтирования (mount) с инициализацией контроллера Canvas,
  * панели слоев категорий, часов реального времени и боковой панели детализации,
- * а также фазу демонтирования (unmount) с полной очисткой системных ресурсов.
+ * а также фазу демонтирования (unmount) с полной очисткой системных ресурсов
+ * без использования инлайн-стилей для соблюдения политики CSP.
  */
 
 import { createTimelineController } from '../timeline/controller.js';
@@ -92,22 +93,22 @@ export function renderHome() {
             <div id="timeline-layer-panel"></div>
 
             <!-- Рабочий контейнер интерактивного холста временной шкалы -->
-            <div id="timeline-container" class="timeline-container" style="position: relative; width: 100%; height: 440px; overflow: hidden; background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 6px; margin-top: 1.5rem;">
-                <canvas id="timeline-canvas" style="display: block; width: 100%; height: 100%; cursor: grab; outline: none;"></canvas>
+            <div id="timeline-container" class="timeline-container">
+                <canvas id="timeline-canvas" class="timeline-canvas"></canvas>
             </div>
 
             <!-- Служебная панель управления и отображения статуса камеры и контура данных -->
-            <div class="timeline-toolbar" style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-top: 1rem; padding: 0.75rem 1rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 6px; font-size: 0.875rem;">
-                <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 1.5rem;">
-                    <div><span style="color: var(--text-secondary);">Видимый диапазон: </span><strong id="timeline-range-info" style="color: var(--text-primary); font-family: monospace;">—</strong></div>
-                    <div><span style="color: var(--text-secondary);">Масштаб: </span><strong id="timeline-scale-info" style="color: var(--text-primary); font-family: monospace;">—</strong></div>
-                    <div><span style="color: var(--text-secondary);">Сейчас: </span><time id="timeline-now-info" class="timeline-now-info">—</time></div>
-                    <div><span style="color: var(--text-secondary);">Событий: </span><strong id="timeline-events-count" style="color: var(--text-primary); font-family: monospace;">0</strong></div>
-                    <div id="timeline-directions-wrapper" hidden><span style="color: var(--text-secondary);">Направления: </span><strong id="timeline-directions-info" class="timeline-directions-info">—</strong></div>
-                    <div><span style="color: var(--text-secondary);">Статус: </span><strong id="timeline-loading-status" style="color: var(--text-primary); font-family: monospace;">Ожидание</strong></div>
-                    <div id="timeline-truncation-warning" style="display: none; color: #eab308; font-weight: 500;">Показаны не все события (приблизьте масштаб)</div>
+            <div class="timeline-toolbar">
+                <div class="timeline-info-group">
+                    <div><span class="timeline-info-label">Видимый диапазон: </span><strong id="timeline-range-info" class="timeline-info-value">—</strong></div>
+                    <div><span class="timeline-info-label">Масштаб: </span><strong id="timeline-scale-info" class="timeline-info-value">—</strong></div>
+                    <div><span class="timeline-info-label">Сейчас: </span><time id="timeline-now-info" class="timeline-now-info">—</time></div>
+                    <div><span class="timeline-info-label">Событий: </span><strong id="timeline-events-count" class="timeline-info-value">0</strong></div>
+                    <div id="timeline-directions-wrapper" hidden><span class="timeline-info-label">Направления: </span><strong id="timeline-directions-info" class="timeline-directions-info">—</strong></div>
+                    <div><span class="timeline-info-label">Статус: </span><strong id="timeline-loading-status" class="timeline-info-value">Ожидание</strong></div>
+                    <div id="timeline-truncation-warning" class="timeline-truncation-warning" hidden>Показаны не все события (приблизьте масштаб)</div>
                 </div>
-                <button id="timeline-reset-btn" type="button" class="btn" style="padding: 0.4rem 0.85rem; font-size: 0.85rem; background: var(--bg-accent, #27272a); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 4px; cursor: pointer;">К началу</button>
+                <button id="timeline-reset-btn" type="button" class="btn timeline-btn">К началу</button>
             </div>
         </section>
     `;
@@ -205,31 +206,29 @@ export function renderHome() {
             if (categoryReq && categoryReq.shouldRequest === false) {
                 if (loadingStatusElement) {
                     loadingStatusElement.textContent = 'Все направления скрыты';
-                    loadingStatusElement.style.color = 'var(--text-secondary)';
+                    loadingStatusElement.className = 'timeline-info-value timeline-status-muted';
                 }
                 if (truncationWarningElement) {
-                    truncationWarningElement.style.display = 'none';
+                    truncationWarningElement.hidden = true;
                 }
             } else if (storeState) {
-                // Обновление сетевого статуса с цветовой индикацией
+                // Обновление сетевого статуса с использованием декларативных классов тем
                 if (loadingStatusElement) {
                     if (storeState.status === 'loading') {
                         loadingStatusElement.textContent = 'Загрузка...';
-                        loadingStatusElement.style.color = '#3b82f6';
+                        loadingStatusElement.className = 'timeline-info-value timeline-status-loading';
                     } else if (storeState.status === 'error') {
                         loadingStatusElement.textContent = 'Отказ';
-                        loadingStatusElement.style.color = '#ef4444';
+                        loadingStatusElement.className = 'timeline-info-value timeline-status-error';
                     } else {
                         loadingStatusElement.textContent = 'Ожидание';
-                        loadingStatusElement.style.color = 'var(--text-primary)';
+                        loadingStatusElement.className = 'timeline-info-value timeline-status-idle';
                     }
                 }
 
-                // Управление видимостью предупреждения об усечении выборки
+                // Управление видимостью предупреждения об усечении выборки через атрибут hidden
                 if (truncationWarningElement) {
-                    truncationWarningElement.style.display = storeState.isTruncated
-                        ? 'inline-block'
-                        : 'none';
+                    truncationWarningElement.hidden = !storeState.isTruncated;
                 }
             }
 

@@ -465,6 +465,30 @@ body {
     color: var(--text-primary);
 }
 
+/* Предупреждение об усечении выборки событий на панели инструментов */
+.timeline-truncation-warning {
+    color: #eab308;
+    font-weight: 500;
+    font-size: 0.85rem;
+}
+
+/* Цветовые модификаторы статуса загрузки таймлайна */
+.timeline-status-loading {
+    color: var(--color-accent);
+}
+
+.timeline-status-error {
+    color: var(--color-danger);
+}
+
+.timeline-status-idle {
+    color: var(--text-primary);
+}
+
+.timeline-status-muted {
+    color: var(--text-secondary);
+}
+
 /* Кнопка сброса положения виртуальной камеры таймлайна */
 .timeline-btn,
 #timeline-reset-btn {
@@ -828,6 +852,13 @@ body {
     font-style: italic;
 }
 
+/* Запасное уведомление при сбое предпросмотра разметки */
+.markdown-preview-fallback {
+    color: var(--color-danger);
+    font-size: 0.8rem;
+    margin-bottom: 0.5rem;
+}
+
 /* ==============================================================================
    СТИЛИЗАЦИЯ МЕДИА-КАРТОЧЕК И ПРОПОРЦИЙ 16:9
    ============================================================================== */
@@ -1152,18 +1183,45 @@ body {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
+    margin-top: 1.5rem;
 }
 
 /* Шапка секции медиа */
-.event-media-header {
+.event-media-header,
+.form-media-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    margin-bottom: 0.75rem;
+}
+
+.form-media-title {
+    font-size: 1.25rem;
+    margin: 0;
+}
+
+.form-media-counter {
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+}
+
+.form-media-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.form-media-controls {
+    margin-top: 0.75rem;
+}
+
+.btn-add-media {
+    padding: 0.4rem 0.8rem;
+    font-size: 0.875rem;
 }
 
 /* Строка параметров медиа-вложения */
-.event-media-row,
-.form-media-item {
+.event-media-row {
     display: grid;
     grid-template-columns: 110px 1fr 1fr auto;
     gap: 0.5rem;
@@ -1172,6 +1230,40 @@ body {
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
     border-radius: 4px;
+}
+
+.form-media-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    margin-bottom: 0.5rem;
+}
+
+.form-media-inputs {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    width: 100%;
+    flex-wrap: wrap;
+}
+
+.form-media-type {
+    width: 120px;
+    flex-shrink: 0;
+}
+
+.form-media-url {
+    flex: 2;
+    min-width: 200px;
+}
+
+.form-media-title {
+    flex: 1;
+    min-width: 150px;
 }
 
 /* Кнопка добавления медиа */
@@ -1208,8 +1300,13 @@ body {
     color: var(--color-danger);
     font-size: 1.1rem;
     cursor: pointer;
-    padding: 0.25rem;
+    padding: 0.25rem 0.5rem;
     line-height: 1;
+    border-radius: 3px;
+}
+
+.form-media-remove-btn:hover {
+    background: var(--bg-accent);
 }
 
 /* Подсказка валидации медиа-адреса */
@@ -1218,26 +1315,60 @@ body {
     font-size: 0.75rem;
     color: var(--text-secondary);
     min-height: 1rem;
+    line-height: 1.3;
 }
 
+.form-media-hint.media-hint-success,
+.media-hint-success {
+    color: var(--color-success);
+}
+
+.form-media-hint.media-hint-warning,
+.media-hint-warning {
+    color: var(--color-category-economy);
+}
+
+.form-media-hint.media-hint-error,
 .media-hint-error {
     color: var(--color-danger);
+}
+
+/* Ошибка строки медиа с сокрытием по умолчанию */
+.form-media-item-error {
+    display: none;
+    font-size: 0.75rem;
+    color: var(--color-danger);
+    margin-top: 0.25rem;
+}
+
+.form-media-item-error.is-visible {
+    display: block;
 }
 
 /* Текст ошибки под полем ввода */
 .form-error-text,
 .form-field-error {
+    display: none;
     font-size: 0.75rem;
     color: var(--color-danger);
     margin-top: 0.2rem;
 }
 
+.form-field-error.is-visible {
+    display: block;
+}
+
 /* Системное уведомление формы */
 .form-status-message {
+    display: none;
     padding: 0.75rem 1rem;
     border-radius: 4px;
     font-size: 0.875rem;
-    margin-top: 0.5rem;
+    margin-top: 1.25rem;
+}
+
+.form-status-message.is-visible {
+    display: block;
 }
 
 .form-status-success {
@@ -1317,7 +1448,7 @@ body {
    СЛУЖЕБНЫЕ КЛАССЫ ВЗАМЕН ИНЛАЙН-СТИЛЕЙ (ТРЕБОВАНИЕ CSP)
    ============================================================================== */
 
-/* Заглушка интерактивной формы */
+/* Заглушка интерактивной формы и административного экрана */
 .form-placeholder {
     margin-top: 1.5rem;
     padding: 1.5rem;
@@ -1359,6 +1490,35 @@ body {
     color: var(--color-accent);
 }
 
+/* Стили компоновки формы создания события (create_event.js) */
+.form-row-flex {
+    display: flex;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.form-group-half {
+    flex: 1;
+    min-width: 220px;
+}
+
+.form-actions-create {
+    margin-top: 1.5rem;
+}
+
+.btn-submit-event {
+    padding: 0.6rem 1.4rem;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+/* Стили контейнера административного экрана (admin.js) */
+.admin-container {
+    padding: 1.5rem;
+    max-width: 1200px;
+    margin: 0 auto;
+}
+
 /* ==============================================================================
    АДАПТИВНОСТЬ ДЛЯ МОБИЛЬНЫХ ЭКРАНОВ
    ============================================================================== */
@@ -1380,10 +1540,21 @@ body {
         grid-template-columns: 1fr;
     }
 
-    .event-media-row,
-    .form-media-item {
+    .event-media-row {
         grid-template-columns: 1fr;
         gap: 0.4rem;
+    }
+
+    .form-media-inputs {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .form-media-type,
+    .form-media-url,
+    .form-media-title {
+        width: 100%;
+        min-width: 0;
     }
 
     .markdown-editor-toolbar {

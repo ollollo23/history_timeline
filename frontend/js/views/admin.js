@@ -1,6 +1,7 @@
 /**
  * Модуль представления административной панели модерации заявок.
- * Реализует контракт жизненного цикла SPA-представлений платформы History Timeline.
+ * Реализует контракт жизненного цикла SPA-представлений платформы History Timeline
+ * без использования инлайн-стилей для соблюдения политики CSP.
  */
 
 /**
@@ -20,8 +21,8 @@ export function renderAdmin() {
             <p>Интерфейс администратора для просмотра, верификации и одобрения входящих исторических событий.</p>
 
             <!-- Контейнер для динамического списка заявок на публикацию -->
-            <div class="admin-placeholder" style="margin-top: 1.5rem; padding: 1.5rem; background: var(--bg-accent); border-radius: 6px; border: 1px solid var(--border-color);">
-                <p style="color: var(--text-secondary);">Реестр заявок на публикацию в статусе pending.</p>
+            <div class="admin-placeholder form-placeholder">
+                <p class="form-placeholder-text">Реестр заявок на публикацию в статусе pending.</p>
             </div>
         </section>
     `,

@@ -3,19 +3,20 @@
  * Реализует контракт жизненного цикла SPA-представлений { html, mount, unmount },
  * интеграцию текстового редактора Markdown с предпросмотром, динамический реестр
  * медиа-вложений (до 20 элементов), парсинг календарных дат ДД.ММ.ГГГГ ЧЧ:ММ:СС
- * в секунды Unix и предварительную валидацию без использования innerHTML.
+ * в секунды Unix, программное наполнение селектора категорий через DOM API,
+ * унифицированную валидацию медиа-ресурсов, структурную маршрутизацию
+ * ошибок валидации HTTP 422 и полную совместимость с CSP без unsafe-inline.
  */
 
-import { createEvent } from '../services/api.js';
+import { createEvent, ApiError } from '../services/api.js';
 import { CATEGORY_REGISTRY } from '../timeline/categories.js';
 import { createMarkdownEditor } from '../components/markdownEditor.js';
-import {
-    validateEmbedUrl,
-    isAllowedDirectAudioUrl,
-} from '../media/providers.js';
-import { isSafeLinkUrl } from '../markdown/linkPolicy.js';
+import { resolveMediaUrl } from '../media/resolveMediaUrl.js';
 import { civilToTimestamp } from '../timeline/calendar.js';
 import {
+    EVENT_DESCRIPTION_MAX_LENGTH,
+    MEDIA_TITLE_MAX_LENGTH,
+    MEDIA_URL_MAX_LENGTH,
     TIMELINE_MIN_TIMESTAMP,
     TIMELINE_MAX_TIMESTAMP,
 } from '../timeline/constants.js';
@@ -130,150 +131,6 @@ export function parseDateTimeInput(value) {
 }
 
 /**
- * Формирует статический HTML-список опций категорий на основе системного реестра.
- *
- * @returns {string} Разметка тегов option для селектора категорий.
- */
-function buildCategoryOptionsHtml() {
-    if (Array.isArray(CATEGORY_REGISTRY)) {
-        return CATEGORY_REGISTRY.map((cat) => {
-            const val = cat.id || cat.key || cat.slug || '';
-            const lbl = cat.label || cat.title || val;
-            return `<option value="${val}">${lbl}</option>`;
-        }).join('\n');
-    }
-    if (CATEGORY_REGISTRY && typeof CATEGORY_REGISTRY === 'object') {
-        return Object.entries(CATEGORY_REGISTRY)
-            .map(([key, desc]) => {
-                const lbl =
-                    desc && typeof desc === 'object' && (desc.label || desc.title)
-                        ? desc.label || desc.title
-                        : key;
-                return `<option value="${key}">${lbl}</option>`;
-            })
-            .join('\n');
-    }
-    return `
-        <option value="politics">Политика</option>
-        <option value="science">Наука</option>
-        <option value="culture">Культура</option>
-        <option value="economy">Экономика</option>
-        <option value="military">Военное дело</option>
-        <option value="religion">Религия</option>
-        <option value="society">Общество</option>
-    `;
-}
-
-/**
- * Выполняет эвристическое определение провайдера по типу медиа и веб-адресу.
- *
- * @param {string} type Тип медиа-ресурса (image, video, audio, link).
- * @param {string} url Проверяемый адрес ресурса.
- * @returns {string|null} Идентификатор провайдера или null.
- */
-function detectMediaProvider(type, url) {
-    if (!url || typeof url !== 'string') {
-        return null;
-    }
-    const trimmed = url.trim();
-
-    if (type === 'video') {
-        const embedProviders = ['youtube', 'rutube', 'vk'];
-        for (let i = 0; i < embedProviders.length; i++) {
-            if (validateEmbedUrl(trimmed, embedProviders[i])) {
-                return embedProviders[i];
-            }
-        }
-        if (/youtube\.com|youtu\.be|youtube-nocookie\.com/i.test(trimmed)) {
-            return 'youtube';
-        }
-        if (/rutube\.ru/i.test(trimmed)) {
-            return 'rutube';
-        }
-        if (/vk\.com|vkvideo\.ru/i.test(trimmed)) {
-            return 'vk';
-        }
-        return null;
-    }
-
-    if (type === 'audio') {
-        if (validateEmbedUrl(trimmed, 'yandex') || /music\.yandex\.ru/i.test(trimmed)) {
-            return 'yandex';
-        }
-        if (isAllowedDirectAudioUrl(trimmed)) {
-            return 'direct';
-        }
-        return null;
-    }
-
-    return null;
-}
-
-/**
- * Проверяет адрес медиа-ресурса на стороне клиента для формирования текстовой подсказки.
- *
- * @param {string} type Тип ресурса.
- * @param {string} url Адрес ресурса.
- * @returns {{ valid: boolean, warning?: boolean, message: string }} Результат проверки.
- */
-function validateMediaUrlClient(type, url) {
-    if (!url || typeof url !== 'string' || url.trim().length === 0) {
-        return { valid: false, message: 'Адрес URL обязателен' };
-    }
-    const trimmed = url.trim();
-
-    if (type === 'video') {
-        const isValidVideo =
-            validateEmbedUrl(trimmed, 'youtube') ||
-            validateEmbedUrl(trimmed, 'rutube') ||
-            validateEmbedUrl(trimmed, 'vk');
-
-        if (isValidVideo) {
-            return {
-                valid: true,
-                message: 'Доверенный адрес встраивания видео',
-            };
-        }
-        return {
-            valid: false,
-            message: 'Неподдерживаемый или небезопасный адрес видео',
-        };
-    }
-
-    if (type === 'audio') {
-        if (isAllowedDirectAudioUrl(trimmed)) {
-            return { valid: true, message: 'Прямой HTTPS-аудиофайл (.mp3, .ogg, .wav, .m4a, .opus)' };
-        }
-        if (validateEmbedUrl(trimmed, 'yandex')) {
-            return { valid: true, message: 'Доверенный виджет Яндекс.Музыки' };
-        }
-        if (isSafeLinkUrl(trimmed)) {
-            return {
-                valid: true,
-                warning: true,
-                message: 'Внешняя ссылка на аудиоматериал',
-            };
-        }
-        return {
-            valid: false,
-            message: 'Неподдерживаемый аудиофайл (требуется HTTPS и аудио-расширение)',
-        };
-    }
-
-    if (type === 'image' || type === 'link') {
-        if (isSafeLinkUrl(trimmed)) {
-            return { valid: true, message: 'Безопасный веб-адрес' };
-        }
-        return {
-            valid: false,
-            message: 'Недопустимый протокол или формат адреса (разрешены только HTTP/HTTPS)',
-        };
-    }
-
-    return { valid: isSafeLinkUrl(trimmed), message: '' };
-}
-
-/**
  * Создает экземпляр экрана создания исторического события.
  *
  * @returns {{
@@ -283,8 +140,6 @@ function validateMediaUrlClient(type, url) {
  * }} Контракт жизненного цикла представления.
  */
 export function renderCreateEvent() {
-    const categoryOptionsHtml = buildCategoryOptionsHtml();
-
     const html = `
         <section class="view-card create-event-view">
             <header class="view-card-header">
@@ -297,34 +152,33 @@ export function renderCreateEvent() {
                 <div class="form-group">
                     <label for="event-title" class="form-label">Название события <span class="required-star">*</span></label>
                     <input type="text" id="event-title" name="title" class="form-control" required maxlength="255" placeholder="Например: Основание Санкт-Петербурга" />
-                    <div id="event-title-error" class="form-field-error" style="display: none;"></div>
+                    <div id="event-title-error" class="form-field-error"></div>
                 </div>
 
                 <!-- Группа хронологических дат -->
-                <div class="form-row" style="display: flex; gap: 1rem; flex-wrap: wrap;">
-                    <div class="form-group" style="flex: 1; min-width: 220px;">
+                <div class="form-row form-row-flex">
+                    <div class="form-group form-group-half">
                         <label for="event-start-date" class="form-label">Начальная дата (ДД.ММ.ГГГГ ЧЧ:ММ:СС) <span class="required-star">*</span></label>
                         <input type="text" id="event-start-date" name="start_date" class="form-control" required placeholder="25.10.2026 14:30:00" />
-                        <div id="event-start-date-error" class="form-field-error" style="display: none;"></div>
+                        <div id="event-start-date-error" class="form-field-error"></div>
                     </div>
-                    <div class="form-group" style="flex: 1; min-width: 220px;">
+                    <div class="form-group form-group-half">
                         <label for="event-end-date" class="form-label">Конечная дата (ДД.ММ.ГГГГ ЧЧ:ММ:СС, опционально)</label>
                         <input type="text" id="event-end-date" name="end_date" class="form-control" placeholder="25.10.2026 18:00:00 (опционально)" />
-                        <div id="event-end-date-error" class="form-field-error" style="display: none;"></div>
+                        <div id="event-end-date-error" class="form-field-error"></div>
                     </div>
                 </div>
 
                 <!-- Группа классификации: категория и ранг -->
-                <div class="form-row" style="display: flex; gap: 1rem; flex-wrap: wrap;">
-                    <div class="form-group" style="flex: 1; min-width: 220px;">
+                <div class="form-row form-row-flex">
+                    <div class="form-group form-group-half">
                         <label for="event-category" class="form-label">Тематическая категория <span class="required-star">*</span></label>
                         <select id="event-category" name="category" class="form-control" required>
                             <option value="" disabled selected>Выберите категорию...</option>
-                            ${categoryOptionsHtml}
                         </select>
-                        <div id="event-category-error" class="form-field-error" style="display: none;"></div>
+                        <div id="event-category-error" class="form-field-error"></div>
                     </div>
-                    <div class="form-group" style="flex: 1; min-width: 220px;">
+                    <div class="form-group form-group-half">
                         <label for="event-rank" class="form-label">Масштаб детализации (ранг) <span class="required-star">*</span></label>
                         <select id="event-rank" name="rank" class="form-control" required>
                             <option value="century">Век (century)</option>
@@ -336,7 +190,7 @@ export function renderCreateEvent() {
                             <option value="minute">Минута (minute)</option>
                             <option value="second">Секунда (second)</option>
                         </select>
-                        <div id="event-rank-error" class="form-field-error" style="display: none;"></div>
+                        <div id="event-rank-error" class="form-field-error"></div>
                     </div>
                 </div>
 
@@ -344,30 +198,30 @@ export function renderCreateEvent() {
                 <div class="form-group">
                     <label class="form-label">Описание события в формате Markdown</label>
                     <div id="event-description-editor-container"></div>
-                    <div id="event-description-error" class="form-field-error" style="display: none;"></div>
+                    <div id="event-description-error" class="form-field-error"></div>
                 </div>
 
                 <!-- Секция динамических медиа-материалов -->
-                <section id="event-media-section" class="form-media-section" style="margin-top: 1.5rem; border-top: 1px solid var(--border-color); padding-top: 1rem;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-                        <h2 style="font-size: 1.25rem; margin: 0;">Медиа-материалы</h2>
-                        <span id="media-counter" style="color: var(--text-secondary); font-size: 0.875rem;">0 / 20</span>
+                <section id="event-media-section" class="form-media-section">
+                    <div class="form-media-header">
+                        <h2 class="form-media-title">Медиа-материалы</h2>
+                        <span id="media-counter" class="form-media-counter">0 / 20</span>
                     </div>
 
-                    <div id="event-media-list" class="form-media-list" style="display: flex; flex-direction: column; gap: 0.75rem;"></div>
-                    <div id="event-media-error" class="form-field-error" style="display: none;"></div>
+                    <div id="event-media-list" class="form-media-list"></div>
+                    <div id="event-media-error" class="form-field-error"></div>
 
-                    <div class="form-media-controls" style="margin-top: 0.75rem;">
-                        <button id="add-media-btn" type="button" class="btn btn-secondary" style="padding: 0.4rem 0.8rem; font-size: 0.875rem;">+ Добавить материал</button>
+                    <div class="form-media-controls">
+                        <button id="add-media-btn" type="button" class="btn btn-secondary btn-add-media">+ Добавить материал</button>
                     </div>
                 </section>
 
                 <!-- Общий блок системных уведомлений и статусов -->
-                <div id="form-status-message" class="form-status-message" style="display: none; margin-top: 1.25rem; padding: 0.75rem 1rem; border-radius: 4px;"></div>
+                <div id="form-status-message" class="form-status-message"></div>
 
                 <!-- Подвал формы с кнопкой отправки -->
-                <div class="form-actions" style="margin-top: 1.5rem;">
-                    <button id="submit-event-btn" type="submit" class="btn btn-primary" style="padding: 0.6rem 1.4rem; font-size: 1rem; cursor: pointer;">Опубликовать событие</button>
+                <div class="form-actions form-actions-create">
+                    <button id="submit-event-btn" type="submit" class="btn btn-primary btn-submit-event">Опубликовать событие</button>
                 </div>
             </form>
         </section>
@@ -396,12 +250,12 @@ export function renderCreateEvent() {
         const errorNodes = formEl.querySelectorAll('.form-field-error');
         errorNodes.forEach((node) => {
             node.textContent = '';
-            node.style.display = 'none';
+            node.classList.remove('is-visible');
+            delete node.dataset.errorField;
         });
 
         if (statusMessageEl) {
             statusMessageEl.textContent = '';
-            statusMessageEl.style.display = 'none';
             statusMessageEl.className = 'form-status-message';
         }
     }
@@ -419,8 +273,31 @@ export function renderCreateEvent() {
         const errorEl = formEl.querySelector(`#${fieldId}`);
         if (errorEl) {
             errorEl.textContent = message;
-            errorEl.style.display = 'block';
+            errorEl.classList.add('is-visible');
         }
+    }
+
+    /**
+     * Отображает ошибку валидации конкретной строки медиа-вложения.
+     *
+     * @param {number} index Индекс строки медиа-вложения.
+     * @param {string|null} subField Название подполя ('url', 'title', 'media_type', 'provider') или null.
+     * @param {string} message Текст сообщения об ошибке.
+     * @returns {boolean} True, если ошибка успешно отображена в строке.
+     */
+    function showMediaRowError(index, subField, message) {
+        const itemRecord = mediaItems[index];
+        if (itemRecord && itemRecord.errorEl) {
+            if (subField && ['url', 'title', 'media_type', 'provider'].includes(subField)) {
+                itemRecord.errorEl.dataset.errorField = subField;
+            } else {
+                itemRecord.errorEl.dataset.errorField = 'item';
+            }
+            itemRecord.errorEl.textContent = message;
+            itemRecord.errorEl.classList.add('is-visible');
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -447,23 +324,13 @@ export function renderCreateEvent() {
 
         const rowContainer = doc.createElement('div');
         rowContainer.className = 'form-media-item';
-        rowContainer.style.display = 'flex';
-        rowContainer.style.flexDirection = 'column';
-        rowContainer.style.gap = '0.4rem';
-        rowContainer.style.padding = '0.75rem';
-        rowContainer.style.border = '1px solid var(--border-color)';
-        rowContainer.style.borderRadius = '4px';
-        rowContainer.style.background = 'var(--bg-accent, #fafafa)';
 
         const inputsRow = doc.createElement('div');
-        inputsRow.style.display = 'flex';
-        inputsRow.style.gap = '0.5rem';
-        inputsRow.style.flexWrap = 'wrap';
+        inputsRow.className = 'form-media-inputs';
 
         // 1. Селектор типа ресурса
         const typeSelect = doc.createElement('select');
         typeSelect.className = 'form-control form-media-type';
-        typeSelect.style.flex = '0 0 130px';
 
         const types = [
             { value: 'image', text: 'Изображение' },
@@ -478,21 +345,19 @@ export function renderCreateEvent() {
             typeSelect.appendChild(opt);
         });
 
-        // 2. Поле ввода URL-адреса
+        // 2. Поле ввода URL-адреса с ограничением длины константой ядра
         const urlInput = doc.createElement('input');
         urlInput.type = 'text';
         urlInput.className = 'form-control form-media-url';
         urlInput.placeholder = 'URL адрес (https://...)';
-        urlInput.style.flex = '2';
-        urlInput.style.minWidth = '200px';
+        urlInput.maxLength = MEDIA_URL_MAX_LENGTH;
 
-        // 3. Поле ввода названия/подписи
+        // 3. Поле ввода названия/подписи с ограничением длины константой ядра
         const titleInput = doc.createElement('input');
         titleInput.type = 'text';
         titleInput.className = 'form-control form-media-title';
         titleInput.placeholder = 'Подпись к материалу (опционально)';
-        titleInput.style.flex = '1';
-        titleInput.style.minWidth = '160px';
+        titleInput.maxLength = MEDIA_TITLE_MAX_LENGTH;
 
         // 4. Кнопка удаления строки
         const removeBtn = doc.createElement('button');
@@ -500,22 +365,23 @@ export function renderCreateEvent() {
         removeBtn.className = 'btn btn-danger form-media-remove-btn';
         removeBtn.textContent = '✕';
         removeBtn.title = 'Удалить этот материал';
-        removeBtn.style.padding = '0.3rem 0.6rem';
-        removeBtn.style.cursor = 'pointer';
 
         inputsRow.appendChild(typeSelect);
         inputsRow.appendChild(urlInput);
         inputsRow.appendChild(titleInput);
         inputsRow.appendChild(removeBtn);
 
-        // 5. Блок валидационной подсказки с двойным классом для DOM-тестов
+        // 5. Блок валидационной подсказки
         const hintEl = doc.createElement('div');
         hintEl.className = 'form-media-hint media-hint';
-        hintEl.style.fontSize = '0.8125rem';
-        hintEl.style.display = 'none';
+
+        // 6. Блок вывода серверных ошибок конкретной строки медиа
+        const errorEl = doc.createElement('div');
+        errorEl.className = 'form-field-error form-media-item-error';
 
         rowContainer.appendChild(inputsRow);
         rowContainer.appendChild(hintEl);
+        rowContainer.appendChild(errorEl);
 
         const mediaItemRecord = {
             element: rowContainer,
@@ -523,48 +389,37 @@ export function renderCreateEvent() {
             urlInput,
             titleInput,
             hintEl,
+            errorEl,
         };
 
         const updateHint = () => {
             const rawUrl = urlInput.value.trim();
             if (!rawUrl) {
                 hintEl.textContent = '';
-                hintEl.style.display = 'none';
-                hintEl.classList.remove('media-hint-error');
+                hintEl.className = 'form-media-hint media-hint';
                 return;
             }
 
             const currentType = typeSelect.value;
-            if (currentType === 'video') {
-                const isValid =
-                    validateEmbedUrl(rawUrl, 'youtube') ||
-                    validateEmbedUrl(rawUrl, 'rutube') ||
-                    validateEmbedUrl(rawUrl, 'vk');
+            const resolved = resolveMediaUrl(currentType, rawUrl);
 
-                hintEl.style.display = 'block';
-                if (isValid) {
+            if (resolved.valid) {
+                hintEl.className = 'form-media-hint media-hint media-hint-success is-visible';
+
+                if (currentType === 'video') {
                     hintEl.textContent = 'Доверенный адрес встраивания видео';
-                    hintEl.classList.remove('media-hint-error');
-                    hintEl.style.color = 'var(--success-color, #15803d)';
+                } else if (currentType === 'audio') {
+                    hintEl.textContent =
+                        resolved.provider === 'yandex'
+                            ? 'Доверенный виджет Яндекс.Музыки'
+                            : 'Прямой HTTPS-аудиофайл (.mp3, .ogg, .wav, .m4a, .opus)';
                 } else {
-                    hintEl.textContent = 'Неподдерживаемый или небезопасный адрес видео';
-                    hintEl.classList.add('media-hint-error');
-                    hintEl.style.color = 'var(--danger-color, #b91c1c)';
+                    hintEl.textContent = 'Безопасный веб-адрес';
                 }
-                return;
-            }
-
-            const check = validateMediaUrlClient(currentType, rawUrl);
-            hintEl.textContent = check.message;
-            hintEl.style.display = 'block';
-            if (check.valid) {
-                hintEl.classList.remove('media-hint-error');
-                hintEl.style.color = check.warning
-                    ? 'var(--warning-color, #b45309)'
-                    : 'var(--success-color, #15803d)';
             } else {
-                hintEl.classList.add('media-hint-error');
-                hintEl.style.color = 'var(--danger-color, #b91c1c)';
+                hintEl.className = 'form-media-hint media-hint media-hint-error is-visible';
+                hintEl.textContent =
+                    resolved.message || 'Неподдерживаемый или небезопасный адрес медиа-ресурса';
             }
         };
 
@@ -606,10 +461,37 @@ export function renderCreateEvent() {
         mediaCounterEl = container.querySelector('#media-counter');
         statusMessageEl = container.querySelector('#form-status-message');
 
+        // Программное наполнение опций тематических категорий через DOM API
+        const categorySelect = formEl ? formEl.querySelector('#event-category') : null;
+        if (categorySelect) {
+            while (categorySelect.options.length > 1) {
+                categorySelect.remove(1);
+            }
+
+            if (Array.isArray(CATEGORY_REGISTRY)) {
+                CATEGORY_REGISTRY.forEach((cat) => {
+                    const opt = doc.createElement('option');
+                    opt.value = cat.id || cat.key || cat.slug || '';
+                    opt.textContent = cat.label || cat.title || opt.value;
+                    categorySelect.appendChild(opt);
+                });
+            } else if (CATEGORY_REGISTRY && typeof CATEGORY_REGISTRY === 'object') {
+                Object.entries(CATEGORY_REGISTRY).forEach(([key, desc]) => {
+                    const opt = doc.createElement('option');
+                    opt.value = key;
+                    opt.textContent =
+                        desc && typeof desc === 'object' && (desc.label || desc.title)
+                            ? desc.label || desc.title
+                            : key;
+                    categorySelect.appendChild(opt);
+                });
+            }
+        }
+
         const editorMountPoint = container.querySelector('#event-description-editor-container');
         if (editorMountPoint) {
             markdownEditor = createMarkdownEditor(editorMountPoint, {
-                maxLength: 20000,
+                maxLength: EVENT_DESCRIPTION_MAX_LENGTH,
                 documentRef: doc,
             });
         }
@@ -628,13 +510,13 @@ export function renderCreateEvent() {
             const titleInput = formEl.querySelector('#event-title');
             const startDateInput = formEl.querySelector('#event-start-date');
             const endDateInput = formEl.querySelector('#event-end-date');
-            const categorySelect = formEl.querySelector('#event-category');
+            const currentCategorySelect = formEl.querySelector('#event-category');
             const rankSelect = formEl.querySelector('#event-rank');
 
             const titleVal = titleInput ? titleInput.value.trim() : '';
             const startDateRaw = startDateInput ? startDateInput.value.trim() : '';
             const endDateRaw = endDateInput ? endDateInput.value.trim() : '';
-            const categoryVal = categorySelect ? categorySelect.value : '';
+            const categoryVal = currentCategorySelect ? currentCategorySelect.value : '';
             const rankVal = rankSelect ? rankSelect.value : 'year';
             const descriptionVal = markdownEditor ? markdownEditor.getValue().trim() : '';
 
@@ -691,12 +573,22 @@ export function renderCreateEvent() {
                 hasErrors = true;
             }
 
-            if (hasErrors) {
-                return;
+            // 5. Валидация длины описания события
+            if (descriptionVal.length > EVENT_DESCRIPTION_MAX_LENGTH) {
+                showFieldError(
+                    'event-description-error',
+                    'Длина описания не может превышать ' +
+                        EVENT_DESCRIPTION_MAX_LENGTH +
+                        ' символов (введено ' +
+                        descriptionVal.length +
+                        ').'
+                );
+                hasErrors = true;
             }
 
-            // 5. Сборка массива медиа-материалов
+            // 6. Сборка массива медиа-материалов с сопоставлением индексов payloadRowIndexes
             const parsedMedia = [];
+            const payloadRowIndexes = [];
             for (let i = 0; i < mediaItems.length; i++) {
                 const item = mediaItems[i];
                 const u = item.urlInput.value.trim();
@@ -704,14 +596,31 @@ export function renderCreateEvent() {
                 const mType = item.typeSelect.value;
 
                 if (u) {
-                    const provider = detectMediaProvider(mType, u);
+                    const resolved = resolveMediaUrl(mType, u);
+                    if (!resolved.valid) {
+                        showMediaRowError(
+                            i,
+                            'url',
+                            resolved.message || 'Обнаружен некорректный адрес медиа-ресурса'
+                        );
+                        showFieldError(
+                            'event-media-error',
+                            resolved.message || 'Обнаружен некорректный адрес медиа-ресурса'
+                        );
+                        hasErrors = true;
+                    }
                     parsedMedia.push({
                         media_type: mType,
                         url: u,
                         title: t.length > 0 ? t : null,
-                        provider,
+                        provider: (mType === 'image' || mType === 'link') ? null : resolved.provider,
                     });
+                    payloadRowIndexes.push(i);
                 }
+            }
+
+            if (hasErrors) {
+                return;
             }
 
             const payload = {
@@ -733,12 +642,7 @@ export function renderCreateEvent() {
                 const createdEvent = await createEvent(payload);
 
                 if (statusMessageEl) {
-                    statusMessageEl.className = 'form-status-message form-status-success';
-                    statusMessageEl.style.display = 'block';
-                    statusMessageEl.style.background = 'var(--success-bg, #ecfdf5)';
-                    statusMessageEl.style.color = 'var(--success-text, #065f46)';
-                    statusMessageEl.style.border = '1px solid var(--success-border, #a7f3d0)';
-
+                    statusMessageEl.className = 'form-status-message form-status-success is-visible';
                     const eventId = createdEvent?.id || createdEvent?.event_id || '—';
                     statusMessageEl.textContent = `Событие успешно создано и отправлено на модерацию (ID: ${eventId})`;
                 }
@@ -755,61 +659,93 @@ export function renderCreateEvent() {
                 mediaItems.length = 0;
                 updateMediaCounter();
             } catch (err) {
-                const status = err?.status || err?.response?.status;
+                const isApi = err instanceof ApiError;
+                const status = isApi ? err.status : null;
+                const detail = isApi ? err.detail : null;
 
                 if (status === 401 || status === 403) {
                     if (statusMessageEl) {
-                        statusMessageEl.className = 'form-status-message form-status-warning';
-                        statusMessageEl.style.display = 'block';
-                        statusMessageEl.style.background = 'var(--warning-bg, #fffbeb)';
-                        statusMessageEl.style.color = 'var(--warning-text, #92400e)';
-                        statusMessageEl.style.border = '1px solid var(--warning-border, #fde68a)';
+                        statusMessageEl.className =
+                            'form-status-message form-status-warning is-visible';
                         statusMessageEl.textContent =
                             'Для публикации требуются права доступа. Модуль авторизации будет подключен на следующем этапе.';
                     }
-                } else if (status === 422 && Array.isArray(err?.detail)) {
-                    // Разбор Pydantic-ошибок валидации
+                } else if (status === 422 && Array.isArray(detail)) {
+                    // Разбор Pydantic-ошибок валидации по полному структурному пути loc
                     const unmappedErrors = [];
-                    err.detail.forEach((issue) => {
-                        const locField = Array.isArray(issue.loc)
-                            ? issue.loc[issue.loc.length - 1]
-                            : '';
+                    detail.forEach((issue) => {
+                        const rawLoc = Array.isArray(issue.loc) ? issue.loc : [];
                         const msg = issue.msg || 'Некорректное значение';
+                        const fullLocPath = rawLoc.map((part) => String(part)).join('.');
 
-                        if (locField === 'title') {
-                            showFieldError('event-title-error', msg);
-                        } else if (locField === 'start_date') {
-                            showFieldError('event-start-date-error', msg);
-                        } else if (locField === 'end_date') {
-                            showFieldError('event-end-date-error', msg);
-                        } else if (locField === 'category') {
-                            showFieldError('event-category-error', msg);
-                        } else if (locField === 'rank') {
-                            showFieldError('event-rank-error', msg);
-                        } else if (locField === 'description') {
-                            showFieldError('event-description-error', msg);
-                        } else if (locField === 'media_payload') {
-                            showFieldError('event-media-error', msg);
+                        // Отсечение ведущего сегмента 'body'
+                        const pathAfterBody =
+                            rawLoc.length > 0 && rawLoc[0] === 'body'
+                                ? rawLoc.slice(1)
+                                : rawLoc.slice();
+                        const topField = pathAfterBody.length > 0 ? String(pathAfterBody[0]) : '';
+
+                        if (topField === 'media_payload') {
+                            // Фильтрация служебного сегмента 'root' в моделях RootModel
+                            const mediaPath = pathAfterBody
+                                .slice(1)
+                                .filter((seg) => seg !== 'root');
+
+                            if (mediaPath.length > 0 && /^\d+$/.test(String(mediaPath[0]))) {
+                                const payloadIndex = parseInt(String(mediaPath[0]), 10);
+                                const targetRowIndex =
+                                    payloadRowIndexes && payloadRowIndexes[payloadIndex] !== undefined
+                                        ? payloadRowIndexes[payloadIndex]
+                                        : payloadIndex;
+                                const rawSubField =
+                                    mediaPath.length > 1 ? String(mediaPath[1]) : null;
+                                const subField =
+                                    rawSubField &&
+                                    ['url', 'title', 'media_type', 'provider'].includes(rawSubField)
+                                        ? rawSubField
+                                        : null;
+
+                                const shownInRow = showMediaRowError(targetRowIndex, subField, msg);
+                                if (!shownInRow) {
+                                    showFieldError('event-media-error', msg);
+                                }
+                            } else {
+                                // Ошибка всей коллекции media_payload
+                                showFieldError('event-media-error', msg);
+                            }
+                        } else if (pathAfterBody.length === 1) {
+                            // Сопоставление корневых полей строго при единичной длине пути
+                            if (topField === 'title') {
+                                showFieldError('event-title-error', msg);
+                            } else if (topField === 'start_date') {
+                                showFieldError('event-start-date-error', msg);
+                            } else if (topField === 'end_date') {
+                                showFieldError('event-end-date-error', msg);
+                            } else if (topField === 'category') {
+                                showFieldError('event-category-error', msg);
+                            } else if (topField === 'rank') {
+                                showFieldError('event-rank-error', msg);
+                            } else if (topField === 'description') {
+                                showFieldError('event-description-error', msg);
+                            } else {
+                                unmappedErrors.push(
+                                    `${fullLocPath ? fullLocPath + ': ' : ''}${msg}`
+                                );
+                            }
                         } else {
-                            unmappedErrors.push(`${locField ? locField + ': ' : ''}${msg}`);
+                            unmappedErrors.push(
+                                `${fullLocPath ? fullLocPath + ': ' : ''}${msg}`
+                            );
                         }
                     });
 
                     if (unmappedErrors.length > 0 && statusMessageEl) {
-                        statusMessageEl.className = 'form-status-message form-status-error';
-                        statusMessageEl.style.display = 'block';
-                        statusMessageEl.style.background = 'var(--danger-bg, #fef2f2)';
-                        statusMessageEl.style.color = 'var(--danger-text, #991b1b)';
-                        statusMessageEl.style.border = '1px solid var(--danger-border, #fecaca)';
+                        statusMessageEl.className = 'form-status-message form-status-error is-visible';
                         statusMessageEl.textContent = unmappedErrors.join('; ');
                     }
                 } else {
                     if (statusMessageEl) {
-                        statusMessageEl.className = 'form-status-message form-status-error';
-                        statusMessageEl.style.display = 'block';
-                        statusMessageEl.style.background = 'var(--danger-bg, #fef2f2)';
-                        statusMessageEl.style.color = 'var(--danger-text, #991b1b)';
-                        statusMessageEl.style.border = '1px solid var(--danger-border, #fecaca)';
+                        statusMessageEl.className = 'form-status-message form-status-error is-visible';
                         statusMessageEl.textContent =
                             err?.message || 'Не удалось сохранить событие. Проверьте соединение с сервером.';
                     }

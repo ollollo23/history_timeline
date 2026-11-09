@@ -71,3 +71,23 @@ def test_settings_normalize_app_env_non_string_fallback() -> None:
 
     # Проверка сохранения значения None без генерации AttributeError
     assert Settings.normalize_app_env(None) is None
+
+
+@pytest.mark.unit
+def test_settings_has_no_embed_allowed_hosts_attribute() -> None:
+    """
+    Проверка архитектурного инварианта: у класса Settings и его экземпляра
+    отсутствует поле embed_allowed_hosts после переноса реестра доменов в константы ядра.
+    """
+    # Проверка отсутствия атрибута на уровне класса
+    assert not hasattr(Settings, "embed_allowed_hosts")
+
+    # Проверка отсутствия поля в словаре полей схемы Pydantic
+    assert "embed_allowed_hosts" not in Settings.model_fields
+
+    # Проверка отсутствия атрибута у сконструированного экземпляра
+    settings_instance = Settings()
+    assert not hasattr(settings_instance, "embed_allowed_hosts")
+
+    # Подтверждение отсутствия ранее удаленного дублирующего атрибута лимита описания
+    assert not hasattr(settings_instance, "event_description_max_length")

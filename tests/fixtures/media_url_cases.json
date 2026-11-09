@@ -1,0 +1,691 @@
+[
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://youtube.com/watch?v=dQw4w9WgXcQ&t=42s&feature=shared",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://m.youtube.com/watch?v=dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://youtu.be/dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.youtube.com/live/dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.youtube.com/embed/dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://user:password@www.youtube.com:443/watch?v=dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vk.com/video-22822305_456239018",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.vk.com/video-22822305_456239018",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vkvideo.ru/video-22822305_456239018",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.vkvideo.ru/video12345_67890",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=12345&id=67890",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vk.com/clip-22822305_456239018",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vkvideo.ru/clip12345_67890?hash=abcdef1234",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=12345&id=67890&hash=abcdef1234",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vk.com/video?z=video-22822305_456239018%2Fpl_cat_trends",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vk.com/clip?z=clip12345_67890",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=12345&id=67890",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018&hash=abcdef1234",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018&hash=abcdef1234",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://rutube.ru/video/a1b2c3d4e5f60718293a4b5c6d7e8f90/",
+    "media_type": "video",
+    "expected_provider": "rutube",
+    "expected_embed_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.rutube.ru/video/A1B2C3D4E5F60718293A4B5C6D7E8F90/",
+    "media_type": "video",
+    "expected_provider": "rutube",
+    "expected_embed_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://rutube.ru/shorts/a1b2c3d4e5f60718293a4b5c6d7e8f90/",
+    "media_type": "video",
+    "expected_provider": "rutube",
+    "expected_embed_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://rutube.ru/video/private/a1b2c3d4e5f60718293a4b5c6d7e8f90/?p=secretKey_1",
+    "media_type": "video",
+    "expected_provider": "rutube",
+    "expected_embed_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90?p=secretKey_1",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "media_type": "video",
+    "expected_provider": "rutube",
+    "expected_embed_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://rutube.ru:443/video/a1b2c3d4e5f60718293a4b5c6d7e8f90/",
+    "media_type": "video",
+    "expected_provider": "rutube",
+    "expected_embed_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://music.yandex.ru/album/12345/track/67890",
+    "media_type": "audio",
+    "expected_provider": "yandex",
+    "expected_embed_url": "https://music.yandex.ru/iframe/#track/67890/12345",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.music.yandex.ru/album/12345/track/67890",
+    "media_type": "audio",
+    "expected_provider": "yandex",
+    "expected_embed_url": "https://music.yandex.ru/iframe/#track/67890/12345",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://music.yandex.com/album/12345/track/67890",
+    "media_type": "audio",
+    "expected_provider": "yandex",
+    "expected_embed_url": "https://music.yandex.ru/iframe/#track/67890/12345",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.music.yandex.com/album/12345",
+    "media_type": "audio",
+    "expected_provider": "yandex",
+    "expected_embed_url": "https://music.yandex.ru/iframe/#album/12345",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://music.yandex.ru/album/12345",
+    "media_type": "audio",
+    "expected_provider": "yandex",
+    "expected_embed_url": "https://music.yandex.ru/iframe/#album/12345",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://music.yandex.ru/iframe/#track/67890/12345",
+    "media_type": "audio",
+    "expected_provider": "yandex",
+    "expected_embed_url": "https://music.yandex.ru/iframe/#track/67890/12345",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://music.yandex.ru/iframe/#album/12345",
+    "media_type": "audio",
+    "expected_provider": "yandex",
+    "expected_embed_url": "https://music.yandex.ru/iframe/#album/12345",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://cdn.example.org/audio/lecture.mp3",
+    "media_type": "audio",
+    "expected_provider": "direct",
+    "expected_embed_url": null,
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://cdn.example.org/audio/lecture.ogg",
+    "media_type": "audio",
+    "expected_provider": "direct",
+    "expected_embed_url": null,
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://cdn.example.org/audio/lecture.m4a",
+    "media_type": "audio",
+    "expected_provider": "direct",
+    "expected_embed_url": null,
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://cdn.example.org/audio/lecture.wav",
+    "media_type": "audio",
+    "expected_provider": "direct",
+    "expected_embed_url": null,
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://cdn.example.org/audio/lecture.opus",
+    "media_type": "audio",
+    "expected_provider": "direct",
+    "expected_embed_url": null,
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://cdn.example.org/audio/lecture.mp3?token=secret#t=10",
+    "media_type": "audio",
+    "expected_provider": "direct",
+    "expected_embed_url": null,
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://evil.youtube.com/watch?v=dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.evil.vk.com/video1_2",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://youtube.com.evil.net/watch?v=dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://evilyoutube.com/watch?v=dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://fake-rutube.ru/video/a1b2c3d4e5f60718293a4b5c6d7e8f90/",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com.phishing.org/video1_2",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://music.yandex.ru.evil.com/album/1",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://sub.rutube.ru/video/a1b2c3d4e5f60718293a4b5c6d7e8f90/",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://sub.youtu.be/dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "javascript:alert(1)",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "vbscript:msgbox(1)",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "ftp://youtube.com/watch?v=dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "file:///etc/passwd",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "http://cdn.example.org/audio/lecture.mp3",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/playlist?list=PL12345",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/@channel",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/watch",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://youtu.be/",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com/videos-22822305",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com/wall-22822305_123",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com/video",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://rutube.ru/channel/12345/",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://rutube.ru/video/private/a1b2c3d4e5f60718293a4b5c6d7e8f90/",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://rutube.ru/video/private/a1b2c3d4e5f60718293a4b5c6d7e8f90/?p=",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://music.yandex.ru/artist/12345",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://music.yandex.ru/users/user1/playlists/3",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://music.yandex.ru/track/67890",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w9WgXc",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQextra",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w9WgXc!",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://rutube.ru/video/a1b2c3d4e5f60718293a4b5c6d7e8f9/",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://rutube.ru/video/a1b2c3d4e5f60718293a4b5c6d7e8f901/",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://rutube.ru/video/g1b2c3d4e5f60718293a4b5c6d7e8f90/",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://rutube.ru/video/private/a1b2c3d4e5f60718293a4b5c6d7e8f90/?p=bad!token",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com/video-abc_def",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com/video_ext.php?oid=invalid&id=456",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com/video123_-456",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com/video123_456?hash=bad!hash",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://music.yandex.ru/album/abc",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://music.yandex.ru/album/123/track/xyz",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "   ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "youtube.com/watch?v=dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w\u00009WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w\r\n9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false,
+    "type_mismatch": true
+  },
+  {
+    "input_url": "https://music.yandex.ru/album/12345/track/67890",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false,
+    "type_mismatch": true
+  },
+  {
+    "input_url": "https://cdn.example.org/audio/lecture.mp3",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false,
+    "type_mismatch": true
+  },
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w\t9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://www.youtube.com/watch?v=dQw4w\n9WgXcQ",
+    "media_type": "video",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.com/video-22822305_456239018?hash=",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://music.yandex.ru/iframe//#album/12345",
+    "media_type": "audio",
+    "expected_provider": null,
+    "expected_embed_url": null,
+    "expected_valid": false
+  },
+  {
+    "input_url": "https://vk.ru/video-22822305_456239018",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.vk.ru/video-22822305_456239018",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vk.ru/clip-22822305_456239018",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "media_type": "video",
+    "expected_provider": "youtube",
+    "expected_embed_url": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "media_type": "video",
+    "expected_provider": "vk",
+    "expected_embed_url": "https://vk.com/video_ext.php?oid=-22822305&id=456239018",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "media_type": "video",
+    "expected_provider": "rutube",
+    "expected_embed_url": "https://rutube.ru/play/embed/a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "expected_valid": true
+  },
+  {
+    "input_url": "https://music.yandex.ru/iframe/#track/67890/12345",
+    "media_type": "audio",
+    "expected_provider": "yandex",
+    "expected_embed_url": "https://music.yandex.ru/iframe/#track/67890/12345",
+    "expected_valid": true
+  }
+]

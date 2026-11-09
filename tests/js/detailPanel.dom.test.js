@@ -4,11 +4,21 @@
  * Модульные тесты компонента боковой панели деталей (detailPanel.js).
  * Выполняются в виртуальной среде happy-dom с использованием фреймворка Vitest.
  * Проверяют структуру DOM, безопасный рендеринг Markdown, плейсхолдер при пустом описании,
+ * валидацию и отображение первоисточника через getSafeLinkAttributes,
  * монтирование и строгую утилизацию медиа-плееров, список потомков и снятие обработчиков.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createDetailPanel } from '../../frontend/js/components/detailPanel.js';
+import { renderMarkdown } from '../../frontend/js/markdown/renderer.js';
+
+vi.mock('../../frontend/js/markdown/renderer.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        renderMarkdown: vi.fn((...args) => actual.renderMarkdown(...args)),
+    };
+});
 
 describe('Компонент панели деталей (detailPanel.js)', () => {
     let container;
@@ -82,6 +92,72 @@ describe('Компонент панели деталей (detailPanel.js)', () =
 
             panel.destroy();
         });
+
+        it('изолирует исключение RangeError при рендеринге Markdown, отображает простой текст и отрисовывает медиа и дочерние события', () => {
+            const panel = createDetailPanel(container);
+            const rawDescription = 'Патологический текст описания события, вызвавший переполнение стека';
+
+            vi.mocked(renderMarkdown).mockImplementationOnce(() => {
+                throw new RangeError('Maximum call stack size exceeded');
+            });
+
+            const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+            try {
+                const eventData = {
+                    id: 99,
+                    title: 'Событие с ошибкой Markdown',
+                    start_date: 1000,
+                    category: 'culture',
+                    description: rawDescription,
+                    media_payload: [
+                        {
+                            media_type: 'video',
+                            url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+                            provider: 'youtube',
+                            embed_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+                        },
+                    ],
+                };
+                const children = [
+                    {
+                        id: 100,
+                        title: 'Дочернее событие',
+                        start_date: 1200,
+                        category: 'culture',
+                    },
+                ];
+
+                panel.render(eventData, children, null, 1);
+
+                const plainDesc = panel.element.querySelector('.timeline-detail-description-plain');
+                expect(plainDesc).not.toBeNull();
+                expect(plainDesc.textContent).toBe(rawDescription);
+
+                const emptyNotice = panel.element.querySelector('.timeline-detail-description-empty');
+                expect(emptyNotice).toBeNull();
+
+                const mediaCard = panel.element.querySelector('.timeline-media-card');
+                expect(mediaCard).not.toBeNull();
+
+                const childItem = panel.element.querySelector('.timeline-detail-child-item');
+                expect(childItem).not.toBeNull();
+
+                expect(warnSpy).toHaveBeenCalled();
+                const [firstArg, secondArg] = warnSpy.mock.calls[0];
+                expect(firstArg).toContain('Markdown rendering failed:');
+                expect(secondArg).toBe('RangeError');
+
+                warnSpy.mock.calls.forEach((callArgs) => {
+                    callArgs.forEach((arg) => {
+                        expect(String(arg)).not.toContain(rawDescription);
+                    });
+                });
+            } finally {
+                warnSpy.mockRestore();
+                panel.destroy();
+            }
+        });
     });
 
     describe('Обработка пустого описания (fallback)', () => {
@@ -109,6 +185,70 @@ describe('Компонент панели деталей (detailPanel.js)', () =
         });
     });
 
+    describe('Отображение первоисточника события (event.source)', () => {
+        it('формирует безопасную ссылку с атрибутами noopener для валидного веб-адреса', () => {
+            const panel = createDetailPanel(container);
+
+            panel.render({
+                id: 1,
+                title: 'Тест',
+                start_date: 0,
+                category: 'science',
+                source: 'https://example.com/archive/doc',
+            });
+
+            const sourceEl = panel.element.querySelector('.timeline-detail-source');
+            expect(sourceEl.style.display).toBe('block');
+
+            const link = sourceEl.querySelector('a.timeline-detail-source-link');
+            expect(link).not.toBeNull();
+            expect(link.getAttribute('href')).toBe('https://example.com/archive/doc');
+            expect(link.getAttribute('target')).toBe('_blank');
+            expect(link.getAttribute('rel')).toBe('noopener noreferrer nofollow ugc');
+            expect(link.textContent).toBe('https://example.com/archive/doc');
+
+            panel.destroy();
+        });
+
+        it('отображает обычный библиографический текст как текстовый узел без тега ссылки', () => {
+            const panel = createDetailPanel(container);
+
+            panel.render({
+                id: 2,
+                title: 'Тест',
+                start_date: 0,
+                category: 'culture',
+                source: 'Полное собрание сочинений, т. 14, с. 120',
+            });
+
+            const sourceEl = panel.element.querySelector('.timeline-detail-source');
+            expect(sourceEl.style.display).toBe('block');
+            expect(sourceEl.querySelector('a')).toBeNull();
+            expect(sourceEl.textContent).toContain('Полное собрание сочинений, т. 14, с. 120');
+
+            panel.destroy();
+        });
+
+        it('нейтрализует потенциально опасный протокол и выводит его как текст без тега ссылки', () => {
+            const panel = createDetailPanel(container);
+
+            panel.render({
+                id: 3,
+                title: 'Тест',
+                start_date: 0,
+                category: 'politics',
+                source: 'javascript:alert(1)',
+            });
+
+            const sourceEl = panel.element.querySelector('.timeline-detail-source');
+            expect(sourceEl.style.display).toBe('block');
+            expect(sourceEl.querySelector('a')).toBeNull();
+            expect(sourceEl.textContent).toContain('javascript:alert(1)');
+
+            panel.destroy();
+        });
+    });
+
     describe('Секция медиа-материалов', () => {
         it('отображает блок материалов при наличии media_payload и скрывает при его отсутствии', () => {
             const panel = createDetailPanel(container);
@@ -128,7 +268,7 @@ describe('Компонент панели деталей (detailPanel.js)', () =
                     },
                     {
                         media_type: 'audio',
-                        url: 'https://cdn.history.org/audio/lecture.mp3',
+                        url: 'https://example.com/audio/lecture.mp3',
                         provider: 'direct',
                         title: 'Аудиозапись доклада',
                     },
@@ -161,57 +301,82 @@ describe('Компонент панели деталей (detailPanel.js)', () =
 
     describe('Сброс состояния и защита от утечек плееров', () => {
         it('гарантированно очищает активные фреймы при переключении события и при hide', () => {
+            const consoleSpies = [
+                vi.spyOn(console, 'error').mockImplementation(() => {}),
+                vi.spyOn(console, 'warn').mockImplementation(() => {}),
+            ];
+            if (typeof window !== 'undefined' && window.console) {
+                if (window.console.error !== console.error) {
+                    consoleSpies.push(vi.spyOn(window.console, 'error').mockImplementation(() => {}));
+                }
+                if (window.console.warn !== console.warn) {
+                    consoleSpies.push(vi.spyOn(window.console, 'warn').mockImplementation(() => {}));
+                }
+            }
+
             const panel = createDetailPanel(container);
 
-            const eventWithVideo = {
-                id: 20,
-                title: 'Событие с плеером',
-                start_date: 1000,
-                category: 'culture',
-                media_payload: [
-                    {
-                        media_type: 'video',
-                        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
-                        provider: 'youtube',
-                        embed_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
-                    },
-                ],
-            };
+            try {
+                const eventWithVideo = {
+                    id: 20,
+                    title: 'Событие с плеером',
+                    start_date: 1000,
+                    category: 'culture',
+                    media_payload: [
+                        {
+                            media_type: 'video',
+                            url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+                            provider: 'youtube',
+                            embed_url: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+                        },
+                    ],
+                };
 
-            panel.render(eventWithVideo);
+                panel.render(eventWithVideo);
 
-            const playBtn = panel.element.querySelector('.timeline-media-play-btn');
-            expect(playBtn).not.toBeNull();
-            playBtn.click();
+                const playBtn = panel.element.querySelector('.timeline-media-play-btn');
+                expect(playBtn).not.toBeNull();
+                playBtn.click();
 
-            const iframe = panel.element.querySelector('iframe');
-            expect(iframe).not.toBeNull();
-            const setAttrSpy = vi.spyOn(iframe, 'setAttribute');
+                const iframe = panel.element.querySelector('iframe');
+                expect(iframe).not.toBeNull();
+                const removeAttrSpy = vi.spyOn(iframe, 'removeAttribute');
+                const setAttrSpy = vi.spyOn(iframe, 'setAttribute');
 
-            panel.render({
-                id: 21,
-                title: 'Следующее событие без медиа',
-                start_date: 2000,
-                category: 'science',
-            });
+                panel.render({
+                    id: 21,
+                    title: 'Следующее событие без медиа',
+                    start_date: 2000,
+                    category: 'science',
+                });
 
-            expect(setAttrSpy).toHaveBeenCalledWith('src', 'about:blank');
-            expect(panel.element.querySelector('iframe')).toBeNull();
+                const isCleaned1 =
+                    removeAttrSpy.mock.calls.some(([attr]) => attr === 'src') ||
+                    setAttrSpy.mock.calls.some(([attr, val]) => attr === 'src' && val === 'about:blank');
+                expect(isCleaned1).toBe(true);
+                expect(panel.element.querySelector('iframe')).toBeNull();
 
-            panel.render(eventWithVideo);
-            const playBtn2 = panel.element.querySelector('.timeline-media-play-btn');
-            playBtn2.click();
+                panel.render(eventWithVideo);
+                const playBtn2 = panel.element.querySelector('.timeline-media-play-btn');
+                playBtn2.click();
 
-            const iframe2 = panel.element.querySelector('iframe');
-            const setAttrSpy2 = vi.spyOn(iframe2, 'setAttribute');
+                const iframe2 = panel.element.querySelector('iframe');
+                expect(iframe2).not.toBeNull();
+                const removeAttrSpy2 = vi.spyOn(iframe2, 'removeAttribute');
+                const setAttrSpy2 = vi.spyOn(iframe2, 'setAttribute');
 
-            panel.hide();
+                panel.hide();
 
-            expect(setAttrSpy2).toHaveBeenCalledWith('src', 'about:blank');
-            expect(panel.element.querySelector('iframe')).toBeNull();
-            expect(panel.element.style.display).toBe('none');
-
-            panel.destroy();
+                const isCleaned2 =
+                    removeAttrSpy2.mock.calls.some(([attr]) => attr === 'src') ||
+                    setAttrSpy2.mock.calls.some(([attr, val]) => attr === 'src' && val === 'about:blank');
+                expect(isCleaned2).toBe(true);
+                expect(panel.element.querySelector('iframe')).toBeNull();
+                expect(panel.element.style.display).toBe('none');
+            } finally {
+                consoleSpies.forEach((spy) => spy.mockRestore());
+                panel.destroy();
+            }
         });
     });
 

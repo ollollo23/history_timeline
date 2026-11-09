@@ -1,7 +1,7 @@
 """
 Константы физических и календарных единиц измерения времени,
 параметров мультипликативного хэширования выборки, ограничений объема контента
-и доверенных доменов медиа-встраивания платформы History Timeline.
+и единого реестра доверенных доменов медиа-встраивания платформы History Timeline.
 """
 
 from typing import Final
@@ -61,7 +61,7 @@ TIMELINE_MAX_TIMESTAMP: Final[int] = 32503680000
 Предельная хронологическая точка для планирования будущих событий.
 """
 
-# Ограничения объема текстового форматированного контента
+# Ограничения объема текстового форматированного контента и атрибутов медиа
 EVENT_DESCRIPTION_MAX_LENGTH: Final[int] = 20000
 """
 Предельный лимит длины текстового описания исторического события в символах.
@@ -69,30 +69,99 @@ EVENT_DESCRIPTION_MAX_LENGTH: Final[int] = 20000
 и катастрофического бэктрекинга, а также ограничивает объем хранения записей в БД.
 """
 
-# Доверенный белый список доменов для встраивания мультимедиа
+MEDIA_URL_MAX_LENGTH: Final[int] = 2048
+"""
+Максимальная допустимая длина строкового URL медиа-ресурса в символах.
+Применяется на этапе предварительной валидации до синтаксического разбора адреса
+для защиты парсера и регулярных выражений от атак переполнения и избыточных нагрузок.
+"""
+
+MEDIA_TITLE_MAX_LENGTH: Final[int] = 255
+"""
+Максимальная допустимая длина заголовка (подписи) медиа-вложения в символах.
+Ограничивает длину текстового атрибута title отдельного элемента в схеме MediaItem.
+"""
+
+# Единый реестр входных и встраиваемых доменов мультимедийных провайдеров
+MEDIA_HOSTS_BY_PROVIDER: Final[dict[str, tuple[str, ...]]] = {
+    "youtube": (
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "youtu.be",
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com",
+    ),
+    "vk": (
+        "vk.com",
+        "www.vk.com",
+        "vk.ru",
+        "www.vk.ru",
+        "vkvideo.ru",
+        "www.vkvideo.ru",
+    ),
+    "rutube": (
+        "rutube.ru",
+        "www.rutube.ru",
+    ),
+    "yandex": (
+        "music.yandex.ru",
+        "www.music.yandex.ru",
+        "music.yandex.com",
+        "www.music.yandex.com",
+    ),
+}
+"""
+Словарь соответствия провайдеров кортежам точных полных доменных имен (FQDN).
+Используется для первичного распознавания принадлежности пользовательской ссылки
+к поддерживаемому сервису и маршрутизации в соответствующий обработчик парсера.
+"""
+
+MEDIA_EMBED_HOSTS_BY_PROVIDER: Final[dict[str, tuple[str, ...]]] = {
+    "youtube": (
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com",
+    ),
+    "rutube": ("rutube.ru",),
+    "vk": ("vk.com",),
+    "yandex": ("music.yandex.ru",),
+}
+"""
+Словарь соответствия провайдеров кортежам целевых доменов встраивания.
+Определяет строгий перечень хостов, на которых разрешено размещение фреймов,
+используемый для генерации директивы CSP frame-src и клиентской валидации.
+"""
+
+MEDIA_CANONICAL_EMBED_HOST_BY_PROVIDER: Final[dict[str, str]] = {
+    "youtube": "www.youtube-nocookie.com",
+    "vk": "vk.com",
+    "rutube": "rutube.ru",
+    "yandex": "music.yandex.ru",
+}
+"""
+Словарь соответствия провайдера его единственному эталонному каноническому хосту встраивания.
+Используется серверным парсером ядра и клиентским резолвером для сборки канонического адреса embed_url.
+Каждый канонический хост обязан строго входить в список MEDIA_EMBED_HOSTS_BY_PROVIDER соответствующего провайдера.
+"""
+
+# Производный плоский список доверенных доменов для встраивания во фреймы
 DEFAULT_EMBED_ALLOWED_HOSTS: Final[list[str]] = [
-    "youtube.com",
-    "www.youtube.com",
-    "m.youtube.com",
-    "youtu.be",
-    "youtube-nocookie.com",
-    "vk.com",
-    "www.vk.com",
-    "vkvideo.ru",
-    "www.vkvideo.ru",
-    "rutube.ru",
-    "www.rutube.ru",
-    "music.yandex.ru",
+    host for hosts in MEDIA_EMBED_HOSTS_BY_PROVIDER.values() for host in hosts
 ]
 """
-Доверенный белый список хостов для валидации URL медиа-вложений
-и генерации директив политики безопасности контента (CSP).
+Доверенный белый список хостов для встраивания мультимедиа во фреймы.
+Формируется автоматически из реестра MEDIA_EMBED_HOSTS_BY_PROVIDER без дублирования литералов.
 """
 
 # Явное декларирование публичного интерфейса модуля констант в строгом алфавитном порядке
 __all__: list[str] = [
     "DEFAULT_EMBED_ALLOWED_HOSTS",
     "EVENT_DESCRIPTION_MAX_LENGTH",
+    "MEDIA_CANONICAL_EMBED_HOST_BY_PROVIDER",
+    "MEDIA_EMBED_HOSTS_BY_PROVIDER",
+    "MEDIA_HOSTS_BY_PROVIDER",
+    "MEDIA_TITLE_MAX_LENGTH",
+    "MEDIA_URL_MAX_LENGTH",
     "RANGE_SAMPLE_HASH_MODULUS",
     "RANGE_SAMPLE_HASH_MULTIPLIER",
     "SECONDS_PER_CENTURY_AVG",

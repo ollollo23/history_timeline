@@ -172,18 +172,15 @@ def test_crud_layer_dependencies_contract() -> None:
 def test_core_layer_isolation() -> None:
     """
     Проверка абсолютной изоляции доменного ядра приложения (app/core).
-    Модули ядра не должны иметь зависимостей от app.models, app.schemas,
-    app.crud, app.services, app.api.
+    Модули ядра, включая файлы __init__.py и вложенный пакет media, не должны
+    иметь зависимостей от app.models, app.schemas, app.crud, app.services, app.api.
     """
     core_dir = APP_DIR / "core"
     if not core_dir.exists():
         pytest.fail("Каталог app/core не обнаружен в проекте.")
 
-    core_files = [
-        file
-        for file in core_dir.rglob("*.py")
-        if "__pycache__" not in file.parts and file.name != "__init__.py"
-    ]
+    # Сбор всех файлов ядра с включением пакетов __init__.py для полной проверки
+    core_files = [file for file in core_dir.rglob("*.py") if "__pycache__" not in file.parts]
 
     forbidden_core_dependencies = (
         "app.models",
@@ -249,15 +246,15 @@ def test_crud_layer_does_not_manage_transactions() -> None:
 @pytest.mark.unit
 def test_media_parser_service_strict_isolation() -> None:
     """
-    Проверка абсолютной архитектурной изоляции сервиса app/services/media_parser.py.
-    Модуль парсинга медиа-ресурсов является чистым доменным сервисом без состояния
+    Проверка абсолютной архитектурной изоляции модуля app/core/media/parser.py.
+    Модуль парсинга медиа-ресурсов является чистым компонентом ядра без состояния
     и не должен зависеть от веб-фреймворков (fastapi, starlette), ORM SQLAlchemy,
-    а также слоев app.crud, app.models, app.schemas, app.services и app.api.
-    Единственным разрешенным внутренним импортом является пакет app.core.
+    библиотеки Pydantic, а также слоев app.crud, app.models, app.schemas, app.services и app.api.
+    Единственным разрешенным внутренним импортом является пространство имен app.core.
     """
-    media_parser_file = APP_DIR / "services" / "media_parser.py"
+    media_parser_file = APP_DIR / "core" / "media" / "parser.py"
     if not media_parser_file.exists():
-        pytest.skip("Файл app/services/media_parser.py еще не создан.")
+        pytest.fail("Файл app/core/media/parser.py не обнаружен в структуре ядра.")
 
     imports = get_imported_modules(media_parser_file)
 
@@ -265,10 +262,12 @@ def test_media_parser_service_strict_isolation() -> None:
         "fastapi",
         "starlette",
         "sqlalchemy",
+        "pydantic",
         "app.crud",
         "crud",
         "app.models",
         "app.schemas",
+        "app.services",
         "app.api",
     )
 
@@ -277,8 +276,8 @@ def test_media_parser_service_strict_isolation() -> None:
         for forbidden in forbidden_dependencies:
             if imported_module == forbidden or imported_module.startswith(f"{forbidden}."):
                 pytest.fail(
-                    f"Нарушение строгой изоляции в сервисе media_parser.py: "
-                    f"модуль не должен зависеть от веб-фреймворков, ORM или слоя CRUD. "
+                    f"Нарушение строгой изоляции в модуле ядра parser.py: "
+                    f"модуль не должен зависеть от веб-фреймворков, ORM, Pydantic или внешних слоев. "
                     f"Обнаружен запрещенный импорт '{imported_module}'."
                 )
 
@@ -286,7 +285,70 @@ def test_media_parser_service_strict_isolation() -> None:
         if imported_module.startswith("app."):
             if not (imported_module == "app.core" or imported_module.startswith("app.core.")):
                 pytest.fail(
-                    f"Нарушение контракта внутренних зависимостей в media_parser.py: "
-                    f"сервис может импортировать только модули из 'app.core' (доменные исключения). "
+                    f"Нарушение контракта внутренних зависимостей в parser.py: "
+                    f"модуль ядра может импортировать только компоненты из 'app.core'. "
                     f"Обнаружен недопустимый внутренний импорт '{imported_module}'."
                 )
+
+
+@pytest.mark.unit
+def test_schemas_layer_dependencies_contract() -> None:
+    """
+    Проверка контракта зависимостей слоя схем валидации (app/schemas).
+    Слой схем валидации не имеет права импортировать модули из сервисного слоя app.services,
+    транспортного слоя app.api, слоя прямого доступа к данным app.crud,
+    ORM-моделей app.models, а также веб-фреймворков fastapi и starlette.
+    """
+    schemas_dir = APP_DIR / "schemas"
+    if not schemas_dir.exists():
+        pytest.fail("Каталог app/schemas не обнаружен в проекте.")
+
+    # Сбор всех файлов схем валидации включая вложенные модули и исключая кэш
+    schema_files = [file for file in schemas_dir.rglob("*.py") if "__pycache__" not in file.parts]
+
+    forbidden_schema_dependencies = (
+        "app.services",
+        "app.api",
+        "app.crud",
+        "app.models",
+        "fastapi",
+        "starlette",
+    )
+
+    for file_path in schema_files:
+        imports = get_imported_modules(file_path)
+        for imported_module in imports:
+            for forbidden in forbidden_schema_dependencies:
+                if imported_module == forbidden or imported_module.startswith(f"{forbidden}."):
+                    pytest.fail(
+                        f"Нарушение Clean Architecture в слое схем ({file_path.name}): "
+                        f"слой app/schemas не должен зависеть от сервисов, ORM или веб-транспорта. "
+                        f"Обнаружен запрещенный импорт '{imported_module}'."
+                    )
+
+
+@pytest.mark.unit
+def test_app_directory_has_no_unittest_or_mock_dependencies() -> None:
+    """
+    Архитектурный тест AST, подтверждающий полное отсутствие импортов
+    unittest, unittest.mock и mock в продакшен-коде пакета app
+    для защиты принципа разделения ответственности Clean Architecture.
+    """
+    if not APP_DIR.exists():
+        pytest.fail("Каталог app не обнаружен в проекте.")
+
+    # Рекурсивный сбор всех файлов исходного кода приложения без каталогов кэша
+    app_files = [file for file in APP_DIR.rglob("*.py") if "__pycache__" not in file.parts]
+
+    forbidden_test_modules = ("unittest", "mock")
+
+    for file_path in app_files:
+        imports = get_imported_modules(file_path)
+        for imported_module in imports:
+            for forbidden in forbidden_test_modules:
+                if imported_module == forbidden or imported_module.startswith(f"{forbidden}."):
+                    pytest.fail(
+                        f"Нарушение чистоты промышленного кода в файле {file_path.name}: "
+                        f"в каталоге app запрещено использовать тестовые фреймворки и моки. "
+                        f"Обнаружен запрещенный импорт '{imported_module}'."
+                    )

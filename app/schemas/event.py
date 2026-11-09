@@ -22,7 +22,7 @@ from app.core.constants import (
     TIMELINE_MIN_TIMESTAMP,
 )
 from app.core.enums import CalendarSystem, EventCategory, EventRank, EventStatus
-from app.schemas.media import MediaPayload
+from app.schemas.media import MediaPayload, MediaPayloadOut
 
 
 class EventCreate(BaseModel):
@@ -261,7 +261,9 @@ class EventResponse(BaseModel):
     """
     Схема ответа API с полными атрибутами исторического события.
     Исключает служебную колонку end_date_effective и поддерживает маппинг из ORM.
-    Поле description намеренно не имеет ограничения max_length для обратной совместимости.
+    Схема ответа терпима к историческим данным, записанным в базу данных по ранним
+    правилам валидации (использует MediaPayloadOut без повторного парсинга URL
+    и без ограничения длины description для обратной совместимости).
     """
 
     # Уникальный суррогатный идентификатор события в базе данных
@@ -328,8 +330,8 @@ class EventResponse(BaseModel):
         description="Календарная система",
     )
 
-    # Типизированный массив медиа-ресурсов
-    media_payload: MediaPayload | None = Field(
+    # Типизированный массив медиа-ресурсов для сериализации ответа API
+    media_payload: MediaPayloadOut | None = Field(
         ...,
         description="Медиа-данные",
     )

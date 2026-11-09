@@ -11,6 +11,7 @@ import {
     getCategoryDescriptor,
     getCategoryLabel,
 } from '../timeline/categories.js';
+import { getSafeLinkAttributes } from '../markdown/linkPolicy.js';
 import { renderMarkdown } from '../markdown/renderer.js';
 import { createMediaEmbed } from './mediaEmbed.js';
 
@@ -348,12 +349,25 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
 
         rankBadge.textContent = event.rank ? String(event.rank) : '';
 
-        // 6. Безопасный рендеринг форматированного описания Markdown
+        // 6. Безопасный рендеринг форматированного описания Markdown с изоляцией исключений
         descriptionElement.textContent = '';
         if (typeof event.description === 'string' && event.description.trim().length > 0) {
+            const rawDescription = event.description.trim();
             const docRef = panelElement.ownerDocument || globalThis.document;
-            const fragment = renderMarkdown(event.description.trim(), { documentRef: docRef });
-            descriptionElement.appendChild(fragment);
+            try {
+                const fragment = renderMarkdown(rawDescription, { documentRef: docRef });
+                descriptionElement.appendChild(fragment);
+            } catch (error) {
+                console.warn(
+                    'Markdown rendering failed:',
+                    error && error.name ? error.name : 'Error'
+                );
+                descriptionElement.textContent = '';
+                const fallbackP = doc.createElement('p');
+                fallbackP.className = 'timeline-detail-description-plain';
+                fallbackP.textContent = rawDescription;
+                descriptionElement.appendChild(fallbackP);
+            }
         } else {
             const emptyNotice = doc.createElement('p');
             emptyNotice.className = 'timeline-detail-description-empty';
@@ -371,12 +385,16 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
             sourceElement.appendChild(sourceLabel);
 
             const sourceValue = event.source.trim();
-            if (sourceValue.startsWith('http://') || sourceValue.startsWith('https://')) {
+            const safeLinkAttrs = getSafeLinkAttributes(sourceValue);
+            if (safeLinkAttrs !== null) {
                 const sourceLink = doc.createElement('a');
                 sourceLink.className = 'timeline-detail-source-link';
-                sourceLink.href = sourceValue;
-                sourceLink.target = '_blank';
-                sourceLink.rel = 'noopener noreferrer nofollow ugc';
+                sourceLink.href = safeLinkAttrs.href;
+                sourceLink.target = safeLinkAttrs.target;
+                sourceLink.rel = safeLinkAttrs.rel;
+                if (safeLinkAttrs.title) {
+                    sourceLink.title = safeLinkAttrs.title;
+                }
                 sourceLink.textContent = sourceValue;
                 sourceElement.appendChild(sourceLink);
             } else {

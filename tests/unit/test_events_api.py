@@ -1,5 +1,5 @@
 """
-Модульные тесты HTTP-эндпоинтов управления событиями /api/v1/events и сервисного слоя.
+Модульные тесты HTTP-эндпоинтов управления событиями /api/v1/events, сервисного слоя и слоя CRUD.
 Проверяет маршрутизацию, HTTP-статусы, валидацию Pydantic v2, защитные middleware,
 прямые контракты сервисных функций и централизованную обработку доменных исключений.
 """
@@ -12,11 +12,28 @@ from fastapi import status
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config.config import settings
+from app.core.constants import MEDIA_URL_MAX_LENGTH
 from app.core.enums import CalendarSystem, EventCategory, EventRank, EventStatus
 from app.core.exceptions import DomainError
+from app.crud.event import update_event as crud_update_event
 from app.main import app
 from app.models.event import Event
-from app.services.event_service import list_events_in_range
+from app.schemas.event import EventUpdate
+from app.services.event_service import (
+    list_events_in_range,
+)
+from app.services.event_service import (
+    update_event as service_update_event,
+)
+
+
+@pytest.fixture
+def client(async_client: AsyncClient) -> AsyncClient:
+    """
+    Псевдоним фикстуры асинхронного HTTP-клиента.
+    Обеспечивает совместимость тестовых сигнатур с наименованием client.
+    """
+    return async_client
 
 
 def build_mock_event(**kwargs) -> Event:
@@ -124,6 +141,42 @@ async def test_create_event_validation_error(
 
     response = await async_client.post("/api/v1/events/", json=payload)
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+@pytest.mark.unit
+async def test_create_event_media_url_length_2049_returns_422(
+    client: AsyncClient,
+) -> None:
+    """
+    Проверка отклонения создания события при превышении предельной длины URL медиа-ресурса.
+    URL длиной 2049 символов (MEDIA_URL_MAX_LENGTH + 1) обязан вызывать ошибку валидации 422
+    с сообщением о превышении допустимого лимита в 2048 символов.
+    """
+    # Формирование строки URL длиной ровно 2049 символов (30 + 2015 + 4)
+    url_2049 = "https://cdn.example.org/audio/" + "a" * 2015 + ".mp3"
+    assert len(url_2049) == MEDIA_URL_MAX_LENGTH + 1
+
+    payload = {
+        "title": "Событие с переполненным URL медиа",
+        "start_date": 1000,
+        "category": EventCategory.SCIENCE.value,
+        "media_payload": [
+            {
+                "media_type": "audio",
+                "url": url_2049,
+            }
+        ],
+    }
+
+    # Отправка POST-запроса на создание события
+    response = await client.post("/api/v1/events/", json=payload)
+
+    # Верификация HTTP-статуса 422 Unprocessable Entity
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    # Проверка присутствия числа 2048 в сообщении об ошибке
+    response_body = response.text
+    assert "2048" in response_body
 
 
 @pytest.mark.unit
@@ -348,12 +401,13 @@ async def test_update_event_clear_end_date_success(
 ) -> None:
     """
     Проверка сброса даты окончания (end_date: null) через PATCH /api/v1/events/{id}.
-    Устранена тавтология мока: объект создается с end_date=2000, мутирует в памяти без refresh.
+    Настраивает моки execute и scalar для согласованного возврата мутированного объекта.
     """
     mock_event = build_mock_event(id=1, start_date=1000, end_date=2000)
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = mock_event
     mock_db_session.execute.return_value = mock_result
+    mock_db_session.scalar.return_value = mock_event
 
     response = await async_client.patch(
         "/api/v1/events/1",
@@ -457,12 +511,13 @@ async def test_update_event_unlink_parent_success(
 ) -> None:
     """
     Проверка успешного сброса родительской связи (parent_id: null) через PATCH /api/v1/events/{id}.
-    Валидирует отвязку от иерархии без дополнительных проверок рангов и возврат HTTP 200 OK.
+    Настраивает моки execute и scalar для согласованного возврата мутированного объекта.
     """
     mock_event = build_mock_event(id=1, parent_id=5)
     mock_result = MagicMock()
     mock_result.scalar_one_or_none.return_value = mock_event
     mock_db_session.execute.return_value = mock_result
+    mock_db_session.scalar.return_value = mock_event
 
     response = await async_client.patch(
         "/api/v1/events/1",
@@ -473,6 +528,85 @@ async def test_update_event_unlink_parent_success(
     data = response.json()
     assert data["parent_id"] is None
     assert mock_db_session.flush.called
+
+
+@pytest.mark.unit
+async def test_update_event_fields_success(
+    async_client: AsyncClient,
+    mock_db_session: AsyncMock,
+) -> None:
+    """
+    Проверка успешного частичного обновления текстовых полей через PATCH /api/v1/events/{id}.
+    Убеждается в сохранении обновленных значений и вызове flush сессии.
+    """
+    mock_event = build_mock_event(id=1, title="Старое название", description="Старое описание")
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = mock_event
+    mock_db_session.execute.return_value = mock_result
+    mock_db_session.scalar.return_value = mock_event
+
+    response = await async_client.patch(
+        "/api/v1/events/1",
+        json={"title": "Новое название", "description": "Новое описание"},
+    )
+
+    assert response.status_code == status.HTTP_200_OK
+    data = response.json()
+    assert data["title"] == "Новое название"
+    assert data["description"] == "Новое описание"
+    assert mock_db_session.flush.called
+
+
+@pytest.mark.unit
+async def test_service_update_event_direct_success(
+    mock_db_session: AsyncMock,
+) -> None:
+    """
+    Прямой модульный тест сервисной функции update_event.
+    Проверяет корректное обновление сущности через сервисный слой
+    и фиксацию изменений через session.flush() без прямого управления транзакциями.
+    """
+    db_event = build_mock_event(id=1, title="Исходный заголовок")
+    mock_result = MagicMock()
+    mock_result.scalar_one_or_none.return_value = db_event
+    mock_db_session.execute.return_value = mock_result
+    mock_db_session.scalar.return_value = db_event
+
+    updated = await service_update_event(
+        session=mock_db_session,
+        event_id=1,
+        event_in=EventUpdate(title="Обновленный через сервис"),
+    )
+
+    assert updated is db_event
+    assert db_event.title == "Обновленный через сервис"
+    mock_db_session.flush.assert_awaited_once()
+
+
+@pytest.mark.unit
+async def test_crud_update_event_direct_success() -> None:
+    """
+    Прямой тест низкоуровневой функции слоя CRUD crud_update_event.
+    Проверяет корректную мутацию полей ORM-модели, вызов session.flush()
+    и отсутствие вызовов транзакционных методов commit, rollback, refresh.
+    """
+    mock_session = AsyncMock()
+    mock_session.scalar.return_value = None
+
+    db_event = build_mock_event(id=5, title="До CRUD-обновления")
+
+    result = await crud_update_event(
+        session=mock_session,
+        db_event=db_event,
+        event_in=EventUpdate(title="После CRUD-обновления"),
+    )
+
+    assert result is db_event
+    assert db_event.title == "После CRUD-обновления"
+    mock_session.flush.assert_awaited_once()
+    mock_session.commit.assert_not_called()
+    mock_session.rollback.assert_not_called()
+    mock_session.refresh.assert_not_called()
 
 
 @pytest.mark.unit
