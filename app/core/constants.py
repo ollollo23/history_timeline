@@ -82,6 +82,36 @@ MEDIA_TITLE_MAX_LENGTH: Final[int] = 255
 Ограничивает длину текстового атрибута title отдельного элемента в схеме MediaItem.
 """
 
+# Параметры привязки исторических событий к странам и фильтрации (ISO 3166-1 alpha-2)
+DEFAULT_COUNTRY_CODE: Final[str] = "RU"
+"""
+Код страны по умолчанию (Россия, ISO 3166-1 alpha-2) для новых событий,
+буферных заявок и начального состояния клиентского фильтра.
+"""
+
+ANCIENT_COUNTRY_CODE: Final[str] = "XA"
+"""
+Пользовательский код из зарезервированного стандартом ISO 3166-1 диапазона XA-XZ
+для обозначения древних и глобальных событий вне современных государственных границ.
+"""
+
+COUNTRY_CODE_LENGTH: Final[int] = 2
+"""
+Фиксированная длина двухбуквенного кода страны в стандарте ISO 3166-1 alpha-2.
+"""
+
+MAX_EVENT_COUNTRIES: Final[int] = 200
+"""
+Предельно допустимое количество кодов стран в массиве country_codes
+одного исторического события или буферной заявки.
+"""
+
+MAX_COUNTRY_FILTER_ITEMS: Final[int] = 200
+"""
+Предельно допустимое количество значений query-параметра countries в запросе
+интервальной выборки /api/v1/events/range (покрывает все 196 кодов с запасом).
+"""
+
 # Единый реестр входных и встраиваемых доменов мультимедийных провайдеров
 MEDIA_HOSTS_BY_PROVIDER: Final[dict[str, tuple[str, ...]]] = {
     "youtube": (
@@ -250,6 +280,9 @@ ACCESS_TOKEN_TYPE: Final[str] = "access"
 # Явное декларирование публичного интерфейса модуля констант в строгом алфавитном порядке
 __all__: list[str] = [
     "ACCESS_TOKEN_TYPE",
+    "ANCIENT_COUNTRY_CODE",
+    "COUNTRY_CODE_LENGTH",
+    "DEFAULT_COUNTRY_CODE",
     "DEFAULT_EMBED_ALLOWED_HOSTS",
     "DISPLAY_NAME_MAX_LENGTH",
     "DISPLAY_NAME_MIN_LENGTH",
@@ -259,6 +292,8 @@ __all__: list[str] = [
     "JWT_LEEWAY_SECONDS",
     "JWT_MAX_TOKEN_LENGTH",
     "MAX_BEARER_TOKEN_LENGTH",
+    "MAX_COUNTRY_FILTER_ITEMS",
+    "MAX_EVENT_COUNTRIES",
     "MAX_PENDING_SUBMISSIONS_PER_USER",
     "MEDIA_CANONICAL_EMBED_HOST_BY_PROVIDER",
     "MEDIA_EMBED_HOSTS_BY_PROVIDER",

@@ -1,6 +1,6 @@
 """
 Доменные перечисления (Enums) сущностей, статусов модерации,
-категорий, календарных систем, ролей доступа и заявок проекта History Timeline.
+категорий, календарных систем, ролей доступа, заявок и стран проекта History Timeline.
 """
 
 from enum import StrEnum
@@ -75,6 +75,244 @@ class EventCategory(StrEnum):
     SCIENCE = "science"
 
 
+class EventCountry(StrEnum):
+    """
+    Справочник допустимых кодов стран и исторических регионов для привязки событий.
+
+    Включает все 195 суверенных государств мира по стандарту ООН (193 государства-члена ООН,
+    Ватикан VA и Палестина PS) в двухбуквенных кодах ISO 3166-1 alpha-2 верхнего регистра,
+    а также пользовательский код XA (из официально зарезервированного стандартом ISO 3166-1
+    диапазона XA–XZ) для обозначения древних и глобальных событий вне современных границ.
+
+    Канонический порядок объявления: сначала приоритетные коды RU и XA, далее остальные
+    194 кода в строгом алфавитном порядке ISO.
+    """
+
+    # Приоритетные коды: Россия и древний мир / вне современных границ
+    RU = "RU"
+    XA = "XA"
+
+    # Государства мира по стандарту ООН в алфавитном порядке кодов ISO 3166-1 alpha-2
+    AD = "AD"
+    AE = "AE"
+    AF = "AF"
+    AG = "AG"
+    AL = "AL"
+    AM = "AM"
+    AO = "AO"
+    AR = "AR"
+    AT = "AT"
+    AU = "AU"
+    AZ = "AZ"
+
+    BA = "BA"
+    BB = "BB"
+    BD = "BD"
+    BE = "BE"
+    BF = "BF"
+    BG = "BG"
+    BH = "BH"
+    BI = "BI"
+    BJ = "BJ"
+    BN = "BN"
+    BO = "BO"
+    BR = "BR"
+    BS = "BS"
+    BT = "BT"
+    BW = "BW"
+    BY = "BY"
+    BZ = "BZ"
+
+    CA = "CA"
+    CD = "CD"
+    CF = "CF"
+    CG = "CG"
+    CH = "CH"
+    CI = "CI"
+    CL = "CL"
+    CM = "CM"
+    CN = "CN"
+    CO = "CO"
+    CR = "CR"
+    CU = "CU"
+    CV = "CV"
+    CY = "CY"
+    CZ = "CZ"
+
+    DE = "DE"
+    DJ = "DJ"
+    DK = "DK"
+    DM = "DM"
+    DO = "DO"
+    DZ = "DZ"
+
+    EC = "EC"
+    EE = "EE"
+    EG = "EG"
+    ER = "ER"
+    ES = "ES"
+    ET = "ET"
+
+    FI = "FI"
+    FJ = "FJ"
+    FM = "FM"
+    FR = "FR"
+
+    GA = "GA"
+    GB = "GB"
+    GD = "GD"
+    GE = "GE"
+    GH = "GH"
+    GM = "GM"
+    GN = "GN"
+    GQ = "GQ"
+    GR = "GR"
+    GT = "GT"
+    GW = "GW"
+    GY = "GY"
+
+    HN = "HN"
+    HR = "HR"
+    HT = "HT"
+    HU = "HU"
+
+    ID = "ID"
+    IE = "IE"
+    IL = "IL"
+    IN = "IN"
+    IQ = "IQ"
+    IR = "IR"
+    IS = "IS"
+    IT = "IT"
+
+    JM = "JM"
+    JO = "JO"
+    JP = "JP"
+
+    KE = "KE"
+    KG = "KG"
+    KH = "KH"
+    KI = "KI"
+    KM = "KM"
+    KN = "KN"
+    KP = "KP"
+    KR = "KR"
+    KW = "KW"
+    KZ = "KZ"
+
+    LA = "LA"
+    LB = "LB"
+    LC = "LC"
+    LI = "LI"
+    LK = "LK"
+    LR = "LR"
+    LS = "LS"
+    LT = "LT"
+    LU = "LU"
+    LV = "LV"
+    LY = "LY"
+
+    MA = "MA"
+    MC = "MC"
+    MD = "MD"
+    ME = "ME"
+    MG = "MG"
+    MH = "MH"
+    MK = "MK"
+    ML = "ML"
+    MM = "MM"
+    MN = "MN"
+    MR = "MR"
+    MT = "MT"
+    MU = "MU"
+    MV = "MV"
+    MW = "MW"
+    MX = "MX"
+    MY = "MY"
+    MZ = "MZ"
+
+    NA = "NA"
+    NE = "NE"
+    NG = "NG"
+    NI = "NI"
+    NL = "NL"
+    NO = "NO"
+    NP = "NP"
+    NR = "NR"
+    NZ = "NZ"
+
+    OM = "OM"
+
+    PA = "PA"
+    PE = "PE"
+    PG = "PG"
+    PH = "PH"
+    PK = "PK"
+    PL = "PL"
+    PS = "PS"
+    PT = "PT"
+    PW = "PW"
+    PY = "PY"
+
+    QA = "QA"
+
+    RO = "RO"
+    RS = "RS"
+    RW = "RW"
+
+    SA = "SA"
+    SB = "SB"
+    SC = "SC"
+    SD = "SD"
+    SE = "SE"
+    SG = "SG"
+    SI = "SI"
+    SK = "SK"
+    SL = "SL"
+    SM = "SM"
+    SN = "SN"
+    SO = "SO"
+    SR = "SR"
+    SS = "SS"
+    ST = "ST"
+    SV = "SV"
+    SY = "SY"
+    SZ = "SZ"
+
+    TD = "TD"
+    TG = "TG"
+    TH = "TH"
+    TJ = "TJ"
+    TL = "TL"
+    TM = "TM"
+    TN = "TN"
+    TO = "TO"
+    TR = "TR"
+    TT = "TT"
+    TV = "TV"
+    TZ = "TZ"
+
+    UA = "UA"
+    UG = "UG"
+    US = "US"
+    UY = "UY"
+    UZ = "UZ"
+
+    VA = "VA"
+    VC = "VC"
+    VE = "VE"
+    VN = "VN"
+    VU = "VU"
+
+    WS = "WS"
+
+    YE = "YE"
+
+    ZA = "ZA"
+    ZM = "ZM"
+    ZW = "ZW"
+
+
 class CalendarSystem(StrEnum):
     """
     Система летоисчисления, используемая для пересчета исторических дат.
@@ -138,6 +376,7 @@ class SubmissionStatus(StrEnum):
 __all__: list[str] = [
     "CalendarSystem",
     "EventCategory",
+    "EventCountry",
     "EventRank",
     "EventStatus",
     "SubmissionOperation",
