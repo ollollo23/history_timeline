@@ -62,12 +62,14 @@ IGNORED_FILENAMES: set[str] = {
     ".env.production",
     ".coverage",
     "project_context.txt",
+    "password_blocklist.txt",
     "package-lock.json",
     "kilo.jsonc",
     "pnpm-lock.yaml",
     "yarn.lock",
     "bun.lock",
     "agent-manager.json",
+    "xato-net-10-million-passwords-1000000.txt",
 }
 
 # Маппинг расширений файлов к языкам разметки Markdown для подсветки синтаксиса

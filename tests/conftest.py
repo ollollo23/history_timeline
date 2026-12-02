@@ -2,15 +2,17 @@
 Корневой конфигурационный модуль фикстур и хуков pytest для проекта History Timeline.
 Обеспечивает перехват и протоколирование системного вывода в файл project_info/pytest_last_run.txt,
 принудительную цветную подсветку консоли, запуск ASGI-приложения через LifespanManager,
-автоматическую очистку пула соединений SQLAlchemy и изоляцию тестового контура от внешней БД.
+автоматическую очистку пула соединений SQLAlchemy и ролевые фикстуры HTTP-клиента.
 """
 
 import atexit
+import os
 import re
 import sys
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Final, TextIO
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -18,11 +20,33 @@ import pytest_asyncio
 from asgi_lifespan import LifespanManager
 from httpx import ASGITransport, AsyncClient
 
-from app.core.database.database import engine, get_db, get_db_engine
-from app.main import app
+# Резервная инициализация тестового ключа подписи JWT строго до первого импорта модулей app,
+# чтобы создание глобального экземпляра Settings() проходило валидацию в средах без .env (например, в CI)
+os.environ.setdefault(
+    "JWT_SECRET_KEY",
+    "test-jwt-secret-key-for-pytest-suite-min-32-chars-ok",
+)
 
-# Регулярное выражение стандарта ECMA-48 для удаления ANSI-последовательностей форматирования терминала
+from app.api.deps import get_current_principal
+from app.core.database.database import engine, get_db, get_db_engine
+from app.core.enums import UserRole
+from app.main import app
+from app.schemas.auth import Principal
+
+# Регулярное выражение стандарта ECMA-48 для удаления ANSI-последовательностей терминала
 ANSI_ESCAPE_REGEX = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+
+# Тестовые константы субъектов доступа для ролевых клиентских фикстур
+ADMIN_TEST_PRINCIPAL: Final[Principal] = Principal(
+    user_id=1,
+    role=UserRole.ADMIN,
+    display_name="Тестовый Администратор",
+)
+USER_TEST_PRINCIPAL: Final[Principal] = Principal(
+    user_id=2,
+    role=UserRole.USER,
+    display_name="Тестовый Пользователь",
+)
 
 # Реестр активных потоков-разветвителей и флаг защиты от повторной установки перехватчиков
 _tee_writers: list[Any] = []
@@ -187,7 +211,8 @@ def pytest_terminal_summary(
 def pytest_unconfigure(config: pytest.Config) -> None:
     """
     Хук завершения работы pytest.
-    Гарантирует финальный сброс буферов и закрытие файловых дескрипторов после отработки всех репортеров.
+    Гарантирует финальный сброс буферов и закрытие файловых дескрипторов
+    после отработки всех репортеров.
     """
     _close_tee_writers()
 
@@ -258,28 +283,31 @@ async def mock_db_engine() -> MagicMock:
     return mock_engine
 
 
-@pytest_asyncio.fixture
-async def async_client(
+@asynccontextmanager
+async def _create_test_client(
     mock_db_session: AsyncMock,
     mock_db_engine: MagicMock,
+    *,
+    principal: Principal | None,
 ) -> AsyncGenerator[AsyncClient]:
     """
-    Асинхронная фикстура тестового HTTP-клиента с управлением полным жизненным циклом.
-
-    - Подменяет зависимость get_db генератором, возвращающим mock_db_session;
-    - Подменяет синхронную зависимость get_db_engine фабрикой, возвращающей mock_db_engine;
-    - Запускает startup и shutdown хуки приложения через LifespanManager;
-    - Создает изолированный транспорт ASGITransport без привязки к TCP-портам;
-    - Гарантированно очищает app.dependency_overrides после завершения каждого теста.
+    Внутренний контекстный менеджер инициализации тестового ASGI-клиента
+    с управлением LifespanManager и переопределением зависимостей БД и субъекта Principal.
     """
 
     # Локальный генератор-заглушка для внедрения зависимости транзакционной сессии
     async def _override_get_db() -> AsyncGenerator[AsyncMock]:
         yield mock_db_session
 
-    # Регистрация переопределений зависимостей в приложении FastAPI
+    # Регистрация переопределений зависимостей базы данных в приложении FastAPI
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[get_db_engine] = lambda: mock_db_engine
+
+    # Настройка контекста текущего пользователя (если principal=None, работает реальная зависимость)
+    if principal is not None:
+        app.dependency_overrides[get_current_principal] = lambda: principal
+    else:
+        app.dependency_overrides.pop(get_current_principal, None)
 
     try:
         # Управление жизненным циклом приложения (выполнение lifespan startup/shutdown)
@@ -293,3 +321,72 @@ async def async_client(
     finally:
         # Гарантированный сброс всех переопределений зависимостей для изоляции тестов
         app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def async_client(
+    mock_db_session: AsyncMock,
+    mock_db_engine: MagicMock,
+) -> AsyncGenerator[AsyncClient]:
+    """
+    Асинхронная фикстура тестового HTTP-клиента с правами администратора по умолчанию.
+
+    - Подменяет зависимости get_db и get_db_engine тестовыми мок-объектами;
+    - Подменяет зависимость get_current_principal на ADMIN_TEST_PRINCIPAL, благодаря чему
+      все существующие тесты в test_events_api.py (включая операции POST, PATCH и DELETE,
+      защищенные require_admin) проходят без модификации;
+    - В рамках одного теста допускается использовать только одну из клиентских фикстур
+      (async_client, user_async_client или guest_async_client).
+    """
+    async with _create_test_client(
+        mock_db_session,
+        mock_db_engine,
+        principal=ADMIN_TEST_PRINCIPAL,
+    ) as client:
+        yield client
+
+
+@pytest_asyncio.fixture
+async def guest_async_client(
+    mock_db_session: AsyncMock,
+    mock_db_engine: MagicMock,
+) -> AsyncGenerator[AsyncClient]:
+    """
+    Асинхронная фикстура неаутентифицированного (гостевого) тестового HTTP-клиента.
+
+    - Подменяет только зависимости базы данных get_db и get_db_engine без переопределения
+      get_current_principal;
+    - Используется для проверки гостевого доступа (401 на защищенных маршрутах) и тестирования
+      реальной цепочки извлечения и верификации JWT Bearer-токенов;
+    - В рамках одного теста допускается использовать только одну из клиентских фикстур
+      (async_client, user_async_client или guest_async_client).
+    """
+    async with _create_test_client(
+        mock_db_session,
+        mock_db_engine,
+        principal=None,
+    ) as client:
+        yield client
+
+
+@pytest_asyncio.fixture
+async def user_async_client(
+    mock_db_session: AsyncMock,
+    mock_db_engine: MagicMock,
+) -> AsyncGenerator[AsyncClient]:
+    """
+    Асинхронная фикстура тестового HTTP-клиента с правами обычного пользователя (роль user).
+
+    - Подменяет зависимости базы данных get_db и get_db_engine, а также подменяет
+      get_current_principal на USER_TEST_PRINCIPAL;
+    - Используется для тестирования пользовательских маршрутов заявок и проверки отказа
+      403 Forbidden при обращении к административным эндпоинтам;
+    - В рамках одного теста допускается использовать только одну из клиентских фикстур
+      (async_client, user_async_client или guest_async_client).
+    """
+    async with _create_test_client(
+        mock_db_session,
+        mock_db_engine,
+        principal=USER_TEST_PRINCIPAL,
+    ) as client:
+        yield client

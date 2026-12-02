@@ -1,0 +1,50 @@
+# Конфигурация сканера секретов Gitleaks v8 для проекта History Timeline.
+# Сохраняет полный стандартный набор правил для всего продуктового кода
+# и точечно исключает только синтетические тестовые данные в каталоге tests/.
+
+title = "History Timeline Gitleaks Configuration"
+
+[extend]
+# Наследование всех встроенных правил Gitleaks (пароли, API-ключи, приватные ключи, JWT)
+useDefault = true
+
+[[allowlists]]
+description = "Исключение синтетических паролей, ключей подписи JWT и мок-токенов строго внутри каталога tests/"
+
+# Строгое логическое И: исключение срабатывает только при одновременном совпадении пути в tests/ и шаблона из regexes
+condition = "AND"
+
+# Проверка регулярных выражений по полной строке исходного кода для учета имен тестовых переменных
+regexTarget = "line"
+
+# Область действия ограничена исключительно каталогом автоматических тестов
+paths = [
+    '''^tests/.*''',
+]
+
+regexes = [
+    # Имена переменных с синтетическими паролями в тестах аутентификации и парольной политики
+    '''\b(?:weak|raw|wrong|sample|composed|decomposed|fullwidth|ascii)_password\b''',
+
+    # Префиксы синтетических тестовых паролей и строк защиты от атак по времени
+    '''WeakPass''',
+    '''Valid_Pass_''',
+    '''K9#mP2\$vL7@qR4!''',
+    '''Short_Pass_''',
+    '''dummy-timing-defense-''',
+
+    # Тестовые ключи подписи JWT в conftest.py, test_config.py и test_security_tokens.py
+    '''test-jwt-secret-key-for-pytest-suite-min-32-chars-ok''',
+    '''test-jwt-secret-key-minimum-32-bytes-long-2026''',
+    '''short-secret-key-31-bytes-12345''',
+    '''another-secret-key-with-sufficient-length-32b!''',
+    '''hs512-secret-key-with-at-least-64-bytes-length-to-avoid-pyjwt-warnings-2026!''',
+
+    # Фиктивные пароли БД и клиентские мок-токены в тестах
+    '''mock_password''',
+    '''jwt-create-event-''',
+    '''jwt-submissions-''',
+
+    # Синтетические строки JWT (HS256) в модульных и интеграционных тестах
+    '''eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+''',
+]

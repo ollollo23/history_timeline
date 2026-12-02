@@ -1,8 +1,9 @@
 """
 Модульный тест проверки чистоты и гигиены исходного кода проекта (Source Code Hygiene).
 Сканирует текстовые файлы кодовой базы (Python, JavaScript, CSS, HTML) на предмет
-отсутствия паразитных текстовых меток цитирования нейросетевых моделей, а также
-проверяет полное отсутствие небезопасных DOM API в клиентской подсистеме Markdown.
+отсутствия паразитных текстовых меток цитирования нейросетевых моделей, проверяет
+отсутствие небезопасных DOM API в клиентской подсистеме Markdown и контролирует
+запрет хранения токенов в localStorage, sessionStorage и document.cookie в сервисах.
 """
 
 import re
@@ -31,6 +32,13 @@ FORBIDDEN_MARKDOWN_DOM_APIS = (
     "innerHTML",
     "outerHTML",
     "insertAdjacentHTML",
+)
+
+# Перечень запрещенных браузерных хранилищ и cookie API в клиентских сервисах
+FORBIDDEN_BROWSER_STORAGE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("localStorage", re.compile(r"\blocalStorage\b")),
+    ("sessionStorage", re.compile(r"\bsessionStorage\b")),
+    ("document.cookie", re.compile(r"\bdocument\s*\.\s*cookie\b")),
 )
 
 
@@ -135,4 +143,63 @@ def test_no_inner_html_in_markdown_subsystem():
         pytest.fail(
             f"Обнаружено использование запрещенных DOM API в подсистеме Markdown ({len(violations)}):\n"
             + "\n".join(violations)
+        )
+
+
+def _strip_js_comments_preserve_lines(source_text: str) -> list[str]:
+    """
+    Удаляет многострочные блочные (/* ... */) и однострочные (// ...) комментарии
+    из исходного кода JavaScript с сохранением исходной нумерации строк.
+    """
+    without_block_comments = re.sub(
+        r"/\*[\s\S]*?\*/",
+        lambda match: "\n" * match.group(0).count("\n"),
+        source_text,
+    )
+    return [line.split("//", maxsplit=1)[0] for line in without_block_comments.splitlines()]
+
+
+@pytest.mark.unit
+def test_no_browser_storage_or_cookies_in_frontend_services() -> None:
+    """
+    Проверка полного отсутствия обращений к localStorage, sessionStorage и document.cookie
+    в клиентских сервисных модулях (frontend/js/services/*.js).
+
+    Закрепляет архитектурный инвариант безопасности: access-токен хранится исключительно
+    в оперативной памяти JavaScript-модуля, а сессионный refresh-токен изолирован
+    в защищенной HttpOnly-cookie на стороне сервера.
+    """
+    project_root = Path(__file__).resolve().parents[2]
+    services_dir = project_root / "frontend" / "js" / "services"
+
+    assert services_dir.exists(), f"Директория {services_dir} не найдена."
+    assert services_dir.is_dir(), f"Путь {services_dir} не является каталогом."
+
+    js_files = sorted(services_dir.glob("*.js"))
+    assert js_files, f"В каталоге {services_dir} не найдено файлов с расширением .js."
+
+    violations: list[str] = []
+
+    for js_file in js_files:
+        rel_path = js_file.relative_to(project_root)
+        try:
+            content = js_file.read_text(encoding="utf-8")
+        except OSError as err:
+            violations.append(f"{rel_path}:0: Ошибка доступа к файлу ({err})")
+            continue
+
+        cleaned_lines = _strip_js_comments_preserve_lines(content)
+        for line_no, code_line in enumerate(cleaned_lines, start=1):
+            for api_name, pattern in FORBIDDEN_BROWSER_STORAGE_PATTERNS:
+                if pattern.search(code_line):
+                    violations.append(
+                        f"{rel_path}:{line_no}: обнаружен запрещенный API "
+                        f"'{api_name}': {code_line.strip()}"
+                    )
+
+    if violations:
+        pytest.fail(
+            "Обнаружено использование запрещенных браузерных хранилищ или cookie "
+            f"в клиентских сервисах ({len(violations)}). Токены аутентификации должны "
+            "храниться исключительно в оперативной памяти:\n" + "\n".join(violations)
         )

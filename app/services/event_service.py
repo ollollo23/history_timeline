@@ -46,17 +46,107 @@ from app.models.event import Event
 from app.schemas.event import EventCreate, EventUpdate
 
 
+def ensure_date_order(start_date: int, end_date: int | None) -> None:
+    """
+    Проверяет хронологическую согласованность начальной и конечной временных меток события.
+
+    :param start_date: Временная метка начала события в секундах Unix.
+    :param end_date: Временная метка окончания события в секундах Unix или None для точечных событий.
+    :raises InvalidDateRangeError: Если дата окончания задана и строго меньше даты начала.
+    """
+    if end_date is not None and end_date < start_date:
+        raise InvalidDateRangeError("Дата окончания события не может быть меньше даты начала.")
+
+
+async def ensure_parent_allows_rank(
+    session: AsyncSession,
+    *,
+    parent_id: int,
+    rank: EventRank,
+    event_id: int | None = None,
+) -> None:
+    """
+    Проверяет существование одобренного родительского события и допустимость его ранга
+    для привязки события указанного уровня детализации.
+
+    Исключает циклические ссылки на само событие, требует подтвержденного статуса
+    родителя (approved) во избежание утечки метаданных о немодерированных ветках
+    и проверяет, что ранг родителя строго крупнее ранга привязываемого события.
+
+    :param session: Активная асинхронная сессия SQLAlchemy.
+    :param parent_id: Идентификатор целевого родительского события.
+    :param rank: Уровень детализации (ранг) создаваемого или обновляемого события.
+    :param event_id: Идентификатор самого обновляемого события (None при создании нового).
+    :raises EventNotFoundError: Если родительское событие не найдено или не одобрено.
+    :raises InvalidParentRankError: Если событие ссылается само на себя или ранг родителя не крупнее.
+    """
+    # Защита от создания циклических ссылок на самого себя при обновлении события
+    if event_id is not None and parent_id == event_id:
+        raise InvalidParentRankError(
+            "Событие не может быть родительским по отношению к самому себе."
+        )
+
+    # Поиск родительского события строго среди одобренных записей
+    parent = await crud_get_event_by_id(
+        session,
+        parent_id,
+        status=EventStatus.APPROVED.value,
+    )
+    if parent is None:
+        raise EventNotFoundError(parent_id)
+
+    # Проверка отношения масштабов: ранг родителя должен быть строго крупнее (меньший depth_level)
+    parent_rank = EventRank(parent.rank)
+    if parent_rank.depth_level() >= rank.depth_level():
+        target_label = "обновляемого события" if event_id is not None else "дочернего события"
+        raise InvalidParentRankError(
+            f"Ранг родительского события '{parent_rank.value}' должен быть строго "
+            f"крупнее ранга {target_label} '{rank.value}'."
+        )
+
+
+async def ensure_children_allow_rank(
+    session: AsyncSession,
+    *,
+    event_id: int,
+    rank: EventRank,
+) -> None:
+    """
+    Проверяет совместимость нового ранга события с его существующими прямыми потомками.
+
+    Гарантирует, что после изменения масштаба детализации ранг родительского события
+    останется строго крупнее ранга любого существующего дочернего узла.
+
+    :param session: Активная асинхронная сессия SQLAlchemy.
+    :param event_id: Идентификатор проверяемого родительского события.
+    :param rank: Новый уровень детализации (ранг) родительского события.
+    :raises InvalidParentRankError: Если существует прямой потомок с равным или более крупным рангом.
+    """
+    conflicting_child = await crud_get_first_child_with_depth_at_most(
+        session,
+        parent_id=event_id,
+        max_depth_level=rank.depth_level(),
+    )
+    if conflicting_child is not None:
+        raise InvalidParentRankError(
+            f"Ранг обновляемого события '{rank.value}' не может быть равен "
+            f"или мельче ранга существующего дочернего события с ID {conflicting_child.id} "
+            f"('{conflicting_child.rank}')."
+        )
+
+
 async def create_event(
     session: AsyncSession,
     event_in: EventCreate,
 ) -> Event:
     """
-    Создание нового исторического события с валидацией иерархии предков.
+    Создание нового исторического события с валидацией хронологии и иерархии предков.
 
-    Перед сохранением выполняется валидация существования родителя (если указан parent_id)
-    строго со статусом approved и проверка отношения масштабов детализации (ранг родителя
-    обязан быть строго крупнее). Если родитель не найден или ожидает модерации, выбрасывается
-    EventNotFoundError, что исключает утечку метаданных о немодерированных ветках.
+    Перед сохранением выполняется проверка порядка временных меток и валидация
+    существования родителя (если указан parent_id) строго со статусом approved
+    с проверкой отношения масштабов детализации (ранг родителя обязан быть строго крупнее).
+    Если родитель не найден или ожидает модерации, выбрасывается EventNotFoundError,
+    что исключает утечку метаданных о немодерированных ветках.
     Начальный статус модерации 'pending' явно передается в слой данных до выполнения
     SQL INSERT, что гарантирует конструирование сущности с обязательным полем status,
     предотвращает генерацию вторичного оператора UPDATE и рассинхронизацию меток времени
@@ -65,26 +155,20 @@ async def create_event(
     :param session: Активная асинхронная сессия SQLAlchemy.
     :param event_in: Валидированные входные данные создания события.
     :return: Созданный экземпляр ORM-модели Event со статусом pending.
+    :raises InvalidDateRangeError: Если дата окончания меньше даты начала.
     :raises EventNotFoundError: Если указанный parent_id не найден или не одобрен.
     :raises InvalidParentRankError: Если ранг родительского события не строго крупнее дочернего.
     """
+    # Проверка хронологического порядка границ интервала события
+    ensure_date_order(event_in.start_date, event_in.end_date)
+
     # Проверка наличия и иерархической корректности родительского события
     if event_in.parent_id is not None:
-        parent = await crud_get_event_by_id(
+        await ensure_parent_allows_rank(
             session,
-            event_in.parent_id,
-            status=EventStatus.APPROVED.value,
+            parent_id=event_in.parent_id,
+            rank=event_in.rank,
         )
-        if parent is None:
-            raise EventNotFoundError(event_in.parent_id)
-
-        # Проверка отношения масштабов: ранг родителя должен быть строго крупнее (меньший depth_level)
-        parent_rank = EventRank(parent.rank)
-        if parent_rank.depth_level() >= event_in.rank.depth_level():
-            raise InvalidParentRankError(
-                f"Ранг родительского события '{parent_rank.value}' должен быть строго "
-                f"крупнее ранга дочернего события '{event_in.rank.value}'."
-            )
 
     # Делегирование создания сущности в слой CRUD с явной передачей начального статуса модерации
     return await crud_create_event(
@@ -276,7 +360,7 @@ async def update_event(
     2. Случай А: при смене parent_id ранг выбранного родителя обязан быть строго крупнее ранга события.
        Родитель ищется строго со статусом approved во избежание утечки приватных веток;
     3. Случай Б: при сохранении родителя и смене ранга новый ранг обязан оставаться строго мельче ранга родителя;
-    4. Случай В: при смене ранга проверяются существующие дочерние узлы через get_first_child_with_depth_at_most.
+    4. Случай В: при смене ранга проверяются существующие дочерние узлы через ensure_children_allow_rank.
        Новый ранг родителя обязан оставаться строго крупнее ранга любого существующего потомка.
 
     :param session: Активная асинхронная сессия SQLAlchemy.
@@ -301,9 +385,7 @@ async def update_event(
     target_end_date = (
         event_in.end_date if "end_date" in event_in.model_fields_set else db_event.end_date
     )
-
-    if target_end_date is not None and target_end_date < target_start_date:
-        raise InvalidDateRangeError("Дата окончания события не может быть меньше даты начала.")
+    ensure_date_order(target_start_date, target_end_date)
 
     # 2. Определение целевого ранга события для проверки иерархических правил
     target_rank = (
@@ -315,26 +397,12 @@ async def update_event(
     # Случай А: клиент явно передает parent_id на обновление
     if "parent_id" in event_in.model_fields_set:
         if event_in.parent_id is not None:
-            # Защита от создания циклических ссылок на самого себя
-            if event_in.parent_id == event_id:
-                raise InvalidParentRankError(
-                    "Событие не может быть родительским по отношению к самому себе."
-                )
-
-            parent = await crud_get_event_by_id(
+            await ensure_parent_allows_rank(
                 session,
-                event_in.parent_id,
-                status=EventStatus.APPROVED.value,
+                parent_id=event_in.parent_id,
+                rank=target_rank,
+                event_id=event_id,
             )
-            if parent is None:
-                raise EventNotFoundError(event_in.parent_id)
-
-            # Проверка, что ранг родителя строго крупнее целевого ранга события
-            if EventRank(parent.rank).depth_level() >= target_rank.depth_level():
-                raise InvalidParentRankError(
-                    f"Ранг родительского события '{parent.rank}' должен быть строго "
-                    f"крупнее ранга обновляемого события '{target_rank.value}'."
-                )
 
     # Случай Б: parent_id не изменяется, но изменяется ранг при существующем родителе
     elif "rank" in event_in.model_fields_set and db_event.parent_id is not None:
@@ -350,16 +418,11 @@ async def update_event(
 
     # Случай В: валидация отношения масштабов с существующими дочерними событиями при изменении ранга
     if "rank" in event_in.model_fields_set and event_in.rank is not None:
-        conflicting_child = await crud_get_first_child_with_depth_at_most(
+        await ensure_children_allow_rank(
             session,
-            parent_id=event_id,
-            max_depth_level=target_rank.depth_level(),
+            event_id=event_id,
+            rank=target_rank,
         )
-        if conflicting_child is not None:
-            raise InvalidParentRankError(
-                f"Ранг обновляемого события '{target_rank.value}' не может быть равен "
-                f"или мельче ранга существующего дочернего события с ID {conflicting_child.id} ('{conflicting_child.rank}')."
-            )
 
     # Передача проверенных изменений в слой базы данных
     return await crud_update_event(session, db_event=db_event, event_in=event_in)
@@ -387,6 +450,9 @@ async def delete_event(
 __all__: list[str] = [
     "create_event",
     "delete_event",
+    "ensure_children_allow_rank",
+    "ensure_date_order",
+    "ensure_parent_allows_rank",
     "get_event",
     "list_event_children",
     "list_events",

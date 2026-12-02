@@ -352,3 +352,71 @@ def test_app_directory_has_no_unittest_or_mock_dependencies() -> None:
                         f"в каталоге app запрещено использовать тестовые фреймворки и моки. "
                         f"Обнаружен запрещенный импорт '{imported_module}'."
                     )
+
+
+@pytest.mark.unit
+def test_jwt_and_argon2_imported_only_in_security_modules() -> None:
+    """
+    Проверка строгой локализации криптографических библиотек jwt и argon2.
+    Пакет jwt разрешается импортировать исключительно в app/core/security/tokens.py,
+    а пакет argon2 — исключительно в app/core/security/passwords.py.
+    """
+    allowed_tokens_file = (APP_DIR / "core" / "security" / "tokens.py").resolve()
+    allowed_passwords_file = (APP_DIR / "core" / "security" / "passwords.py").resolve()
+
+    if not allowed_tokens_file.exists():
+        pytest.fail("Эталонный модуль app/core/security/tokens.py не обнаружен в проекте.")
+
+    if not allowed_passwords_file.exists():
+        pytest.fail("Эталонный модуль app/core/security/passwords.py не обнаружен в проекте.")
+
+    app_files = [file for file in APP_DIR.rglob("*.py") if "__pycache__" not in file.parts]
+
+    for file_path in app_files:
+        imports = get_imported_modules(file_path)
+        resolved_file = file_path.resolve()
+        relative_path = file_path.relative_to(BASE_DIR)
+
+        for imported_module in imports:
+            if imported_module == "jwt" or imported_module.startswith("jwt."):
+                if resolved_file != allowed_tokens_file:
+                    pytest.fail(
+                        f"Нарушение инкапсуляции криптографии в файле {relative_path}: "
+                        f"библиотека jwt разрешена только в app/core/security/tokens.py. "
+                        f"Обнаружен запрещенный импорт '{imported_module}'."
+                    )
+
+            if imported_module == "argon2" or imported_module.startswith("argon2."):
+                if resolved_file != allowed_passwords_file:
+                    pytest.fail(
+                        f"Нарушение инкапсуляции криптографии в файле {relative_path}: "
+                        f"библиотека argon2 разрешена только в app/core/security/passwords.py. "
+                        f"Обнаружен запрещенный импорт '{imported_module}'."
+                    )
+
+
+@pytest.mark.unit
+def test_core_security_has_no_web_framework_dependencies() -> None:
+    """
+    Проверка отсутствия зависимостей пакета безопасности app/core/security
+    от веб-фреймворков fastapi и starlette (включая __init__.py и все подмодули).
+    """
+    security_dir = APP_DIR / "core" / "security"
+    if not security_dir.exists():
+        pytest.fail("Каталог app/core/security не обнаружен в проекте.")
+
+    security_files = [
+        file for file in security_dir.rglob("*.py") if "__pycache__" not in file.parts
+    ]
+    forbidden_frameworks = ("fastapi", "starlette")
+
+    for file_path in security_files:
+        imports = get_imported_modules(file_path)
+        for imported_module in imports:
+            for forbidden in forbidden_frameworks:
+                if imported_module == forbidden or imported_module.startswith(f"{forbidden}."):
+                    pytest.fail(
+                        f"Нарушение изоляции пакета безопасности в файле {file_path.name}: "
+                        f"модули app/core/security не должны зависеть от веб-фреймворков. "
+                        f"Обнаружен запрещенный импорт '{imported_module}'."
+                    )

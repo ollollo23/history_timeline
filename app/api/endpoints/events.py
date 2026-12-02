@@ -1,6 +1,8 @@
 """
 Контроллеры HTTP-эндпоинтов для управления сущностями исторических событий.
 Реализованы в виде тонких адаптеров транспортного слоя, делегирующих операции сервисному слою.
+Прямые модифицирующие операции (POST, PATCH, DELETE) доступны исключительно администраторам,
+тогда как маршруты чтения (GET) остаются публичными.
 """
 
 from collections.abc import Sequence
@@ -8,6 +10,7 @@ from collections.abc import Sequence
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import require_admin
 from app.core.database.database import get_db
 from app.core.enums import EventCategory, EventRank, EventStatus
 from app.models.event import Event
@@ -31,12 +34,26 @@ from app.services.event_service import (
 # Инициализация маршрутизатора эндпоинтов управления событиями
 router = APIRouter(prefix="", tags=["Events"])
 
+# Описание кодов ошибок аутентификации и авторизации для спецификации OpenAPI
+_ADMIN_AUTH_RESPONSES: dict[int | str, dict[str, str]] = {
+    status.HTTP_401_UNAUTHORIZED: {
+        "description": (
+            "Не предоставлены или недействительны учетные данные (требуется Bearer-токен)."
+        ),
+    },
+    status.HTTP_403_FORBIDDEN: {
+        "description": "Недостаточно прав доступа (требуется роль администратора).",
+    },
+}
+
 
 @router.post(
     "/",
     response_model=EventResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Создание нового исторического события",
+    dependencies=[Depends(require_admin)],
+    responses=_ADMIN_AUTH_RESPONSES,
 )
 async def create_new_event(
     event_in: EventCreate,
@@ -45,6 +62,8 @@ async def create_new_event(
     """
     Создание новой записи исторического события.
     Принимает валидированные входные данные EventCreate и делегирует операцию сервисному слою.
+    Операция доступна только администраторам; при отсутствии аутентификации или прав
+    администратора возвращаются ответы 401 Unauthorized и 403 Forbidden.
     """
     return await create_event(session=session, event_in=event_in)
 
@@ -118,22 +137,27 @@ async def read_events_in_range(
     Параметры фильтрации:
     - from_date, to_date: обязательные границы хронологического окна в секундах Unix;
     - categories: список категорий (culture, politics, economy, science);
-    - ranks: список уровней детализации событий (century, decade, year, month, day, hour, minute, second);
-      при отсутствии параметра фильтр не применяется, при передаче пустого набора возвращается пустой список;
+    - ranks: список уровней детализации событий (century, decade, year, month, day,
+      hour, minute, second); при отсутствии параметра фильтр не применяется,
+      при передаче пустого набора возвращается пустой список;
     - skip, limit: параметры смещения и ограничения размера результирующей выборки.
 
     Публичная выдача таймлайна строго ограничена одобренным контентом (status='approved').
 
     Особенности сортировки и структуры ответа:
     - Результирующая выборка сортируется по четырехуровневому детерминированному правилу:
-      1. По возрастанию depth_level (важность): крупные эпохи и макрособытия имеют абсолютный приоритет;
-      2. По убыванию хронологической длительности (end_date_effective - start_date): протяженные события первыми;
-      3. По возрастанию детерминированного мультипликативного хэш-ключа Кнута: обеспечивает равномерное
-         квазислучайное рассеяние событий с одинаковым рангом и длительностью по оси времени, устраняя
-         хронологический перекос и мерцание маркеров при панорамировании усеченной выборки;
+      1. По возрастанию depth_level (важность): крупные эпохи и макрособытия имеют
+         абсолютный приоритет;
+      2. По убыванию хронологической длительности (end_date_effective - start_date):
+         протяженные события первыми;
+      3. По возрастанию детерминированного мультипликативного хэш-ключа Кнута:
+         обеспечивает равномерное квазислучайное рассеяние событий с одинаковым рангом
+         и длительностью по оси времени, устраняя хронологический перекос и мерцание
+         маркеров при панорамировании усеченной выборки;
       4. По возрастанию первичного ключа id: строгое разрешение возможных коллизий хэша.
-    - Каждое событие содержит поле collapsed_children_count — количество прямых одобренных дочерних событий,
-      чей ранг детализации скрыт текущим масштабом шкалы времени (не входит в переданный фильтр ranks).
+    - Каждое событие содержит поле collapsed_children_count — количество прямых одобренных
+      дочерних событий, чей ранг детализации скрыт текущим масштабом шкалы времени
+      (не входит в переданный фильтр ranks).
     """
     # Преобразование перечислений EventCategory в список строковых примитивов для слоя данных
     raw_categories = [category.value for category in categories] if categories else None
@@ -219,6 +243,8 @@ async def read_event_by_id(
     response_model=EventResponse,
     status_code=status.HTTP_200_OK,
     summary="Частичное обновление исторического события",
+    dependencies=[Depends(require_admin)],
+    responses=_ADMIN_AUTH_RESPONSES,
 )
 async def update_existing_event(
     event_id: int,
@@ -228,6 +254,8 @@ async def update_existing_event(
     """
     Частичное обновление полей исторического события.
     Проверяет существование записи и согласованность дат с текущим состоянием базы данных.
+    Операция доступна только администраторам; при отсутствии аутентификации или прав
+    администратора возвращаются ответы 401 Unauthorized и 403 Forbidden.
     """
     return await update_event(session=session, event_id=event_id, event_in=event_in)
 
@@ -236,6 +264,8 @@ async def update_existing_event(
     "/{event_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Удаление исторического события",
+    dependencies=[Depends(require_admin)],
+    responses=_ADMIN_AUTH_RESPONSES,
 )
 async def delete_existing_event(
     event_id: int,
@@ -244,5 +274,7 @@ async def delete_existing_event(
     """
     Удаление исторического события по его идентификатору.
     Возвращает пустой ответ со статусом 204 No Content.
+    Операция доступна только администраторам; при отсутствии аутентификации или прав
+    администратора возвращаются ответы 401 Unauthorized и 403 Forbidden.
     """
     await delete_event(session=session, event_id=event_id)

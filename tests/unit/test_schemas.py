@@ -2,24 +2,30 @@
 Модульные тесты схем валидации и сериализации Pydantic v2.
 Проверяет контракты EventCreate, EventUpdate, EventResponse,
 EventRangeResponse, EventChildrenPage, MediaItem, MediaPayload,
-MediaItemOut, MediaPayloadOut, HealthResponse, а также параметры
-конфигурации Settings без обращения к базе данных.
+MediaItemOut, MediaPayloadOut, HealthResponse, RegisterRequest,
+LoginRequest, EventEditProposal и SubmissionCreate без обращения к базе данных.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
 
 from app.core.constants import (
+    DISPLAY_NAME_MAX_LENGTH,
+    DISPLAY_NAME_MIN_LENGTH,
+    EMAIL_MAX_LENGTH,
     EVENT_DESCRIPTION_MAX_LENGTH,
     MEDIA_TITLE_MAX_LENGTH,
     MEDIA_URL_MAX_LENGTH,
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
     TIMELINE_MAX_TIMESTAMP,
     TIMELINE_MIN_TIMESTAMP,
 )
 from app.core.enums import CalendarSystem, EventCategory, EventRank, EventStatus
 from app.models.event import Event
+from app.schemas.auth import LoginRequest, RegisterRequest
 from app.schemas.event import (
     EventChildrenPage,
     EventCreate,
@@ -34,6 +40,7 @@ from app.schemas.media import (
     MediaPayload,
     MediaPayloadOut,
 )
+from app.schemas.submission import EventEditProposal, SubmissionCreate
 
 # --- Тестирование схемы создания события EventCreate ---
 
@@ -179,7 +186,7 @@ def test_event_create_description_boundary() -> None:
         EventCreate(**base_payload, description=oversized_description)
     assert "description" in str(exc_info.value)
 
-    # 3. Допустимость значений None и пустой строки
+    # 3. Допустимость значений None и пустая строка
     event_none = EventCreate(**base_payload, description=None)
     assert event_none.description is None
 
@@ -698,7 +705,7 @@ def test_media_item_youtube_embed_generation() -> None:
     assert item_short.provider == "youtube"
     assert item_short.embed_url == "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
 
-    # 2. Создание без явного указания провайдера с автоматическим определением
+    # 2. Создание без явного указания провайдера с автоматическое определением
     item_watch = MediaItem(
         media_type="video",
         url="https://www.youtube.com/watch?v=dQw4w9WgXcQ",
@@ -1348,3 +1355,395 @@ def test_event_children_page_serialization_and_bounds() -> None:
     # Валидация ограничения limit >= 1 (limit=0 недопустим)
     with pytest.raises(ValidationError):
         EventChildrenPage.model_validate({**page_data, "limit": 0})
+
+
+# --- Тестирование схем аутентификации RegisterRequest и LoginRequest ---
+
+
+@pytest.mark.unit
+def test_register_request_normalizes_email_and_display_name() -> None:
+    """
+    Проверка нормализации email (нижний регистр, обрезка пробелов) и display_name,
+    а также маскирования пароля типом SecretStr в строковых представлениях модели.
+    """
+    raw_secret = "Уникальный_Секретный_Пароль_2026!"
+    req = RegisterRequest(
+        email="  Artur.Yunusov@Example.COM \t\n",
+        password=raw_secret,
+        display_name="  Артур Юнусов  ",
+    )
+
+    assert req.email == "artur.yunusov@example.com"
+    assert req.display_name == "Артур Юнусов"
+    assert req.password.get_secret_value() == raw_secret
+    assert raw_secret not in repr(req)
+    assert raw_secret not in str(req)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "invalid_email",
+    [
+        "",
+        "   ",
+        "plainaddress",
+        "@example.com",
+        "user@",
+        "user@localhost",
+        "user@.com",
+        "user name@example.com",
+        "user\x00@example.com",
+        "user\n@example.com",
+        f"{'a' * 243}@example.com",
+    ],
+)
+def test_register_request_rejects_invalid_email(invalid_email: str) -> None:
+    """
+    Проверка отклонения синтаксически некорректных адресов электронной почты,
+    адресов с управляющими символами и адресов длиннее EMAIL_MAX_LENGTH (254).
+    """
+    if len(invalid_email.strip()) > EMAIL_MAX_LENGTH:
+        assert len(invalid_email.strip()) == 255
+
+    with pytest.raises(ValidationError):
+        RegisterRequest(
+            email=invalid_email,
+            password="K9#mP2$vL7@qR4!_Valid",
+            display_name="Тестовый Пользователь",
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "weak_password",
+    [
+        "Short_Pass_14!",
+        "K9#mP2$vL7@qR4!" * 9,
+        "123456789012345",
+        "A" * 15,
+        "abcdefghijklmno",
+        "My_artur.yunusov_2026!",
+        "Секрет_Артур_2026!",
+    ],
+)
+def test_register_request_enforces_password_policy_without_leaking_password(
+    weak_password: str,
+) -> None:
+    """
+    Проверка применения правил парольной политики при регистрации (граничная длина
+    PASSWORD_MIN_LENGTH / PASSWORD_MAX_LENGTH, блоклист, повторы, последовательности,
+    контекст email и display_name) и отсутствия самого пароля в тексте ValidationError.
+    """
+    assert PASSWORD_MIN_LENGTH == 15
+    assert PASSWORD_MAX_LENGTH == 128
+
+    with pytest.raises(ValidationError) as exc_info:
+        RegisterRequest(
+            email="artur.yunusov@example.com",
+            password=weak_password,
+            display_name="Артур Юнусов",
+        )
+
+    assert weak_password not in str(exc_info.value)
+
+
+@pytest.mark.unit
+def test_register_request_display_name_boundaries_and_control_chars() -> None:
+    """
+    Проверка граничных значений длины отображаемого имени (от 2 до 64 символов)
+    и запрета управляющих символов и разделителей строк.
+    """
+    valid_pass = "K9#mP2$vL7@qR4!_Valid"
+
+    # Граничные допустимые длины: 2 и 64 символа
+    req_min = RegisterRequest(
+        email="user@example.com",
+        password=valid_pass,
+        display_name="АЯ",
+    )
+    assert len(req_min.display_name) == DISPLAY_NAME_MIN_LENGTH
+
+    req_max = RegisterRequest(
+        email="user@example.com",
+        password=valid_pass,
+        display_name="А" * DISPLAY_NAME_MAX_LENGTH,
+    )
+    assert len(req_max.display_name) == DISPLAY_NAME_MAX_LENGTH
+
+    # Недопустимая длина: 0, 1 и 65 символов
+    for invalid_length_name in ("   ", "А", "   А   ", "А" * (DISPLAY_NAME_MAX_LENGTH + 1)):
+        with pytest.raises(ValidationError):
+            RegisterRequest(
+                email="user@example.com",
+                password=valid_pass,
+                display_name=invalid_length_name,
+            )
+
+    # Управляющие символы и юникодные разделители строк
+    for control_name in (
+        "Артур\x00Юнусов",
+        "Артур\nЮнусов",
+        "Артур\tЮнусов",
+        "Артур\u2028Юнусов",
+    ):
+        with pytest.raises(ValidationError):
+            RegisterRequest(
+                email="user@example.com",
+                password=valid_pass,
+                display_name=control_name,
+            )
+
+
+@pytest.mark.unit
+def test_register_request_forbids_extra_fields() -> None:
+    """
+    Проверка запрета передачи лишних атрибутов (например, role или is_active)
+    в схеме RegisterRequest (extra='forbid').
+    """
+    with pytest.raises(ValidationError):
+        RegisterRequest.model_validate(
+            {
+                "email": "user@example.com",
+                "password": "K9#mP2$vL7@qR4!_Valid",
+                "display_name": "Иван Петров",
+                "role": "admin",
+            }
+        )
+
+
+@pytest.mark.unit
+def test_login_request_password_length_bounds_and_no_policy_check() -> None:
+    """
+    Проверка валидации LoginRequest: нормализация email, пропуск проверки политики
+    сложности пароля для обеспечения входа старых аккаунтов, контроль физических границ
+    длины от 1 до 128 символов без утечки пароля и запрет лишних полей.
+    """
+    # Допускаются короткие пароли (1 символ), пароли из блоклиста и длина 128 символов
+    for allowed_pwd in ("x", "12345", "P" * PASSWORD_MAX_LENGTH):
+        login_req = LoginRequest(
+            email="  User.Login@Example.ORG  ",
+            password=allowed_pwd,
+        )
+        assert login_req.email == "user.login@example.org"
+        assert login_req.password.get_secret_value() == allowed_pwd
+
+    # Пустой пароль отклоняется
+    with pytest.raises(ValidationError):
+        LoginRequest(email="user@example.org", password="")
+
+    # Пароль длиной 129 символов отклоняется без раскрытия значения в тексте ошибки
+    too_long_pwd = "Secret_" + ("Z" * PASSWORD_MAX_LENGTH)
+    assert len(too_long_pwd) > PASSWORD_MAX_LENGTH
+    with pytest.raises(ValidationError) as exc_info:
+        LoginRequest(email="user@example.org", password=too_long_pwd)
+
+    assert too_long_pwd not in str(exc_info.value)
+
+    # Лишние поля отклоняются
+    with pytest.raises(ValidationError):
+        LoginRequest.model_validate(
+            {
+                "email": "user@example.org",
+                "password": "valid_password",
+                "remember_me": True,
+            }
+        )
+
+
+# --- Тестирование схем пользовательских заявок EventEditProposal и SubmissionCreate ---
+
+
+@pytest.mark.unit
+def test_event_edit_proposal_requires_timezone_aware_base_updated_at() -> None:
+    """
+    Проверка обязательности поля base_updated_at и требования наличия часового пояса
+    (AwareDatetime) в схеме предложения правки EventEditProposal.
+    """
+    # Отсутствие поля base_updated_at вызывает ValidationError
+    with pytest.raises(ValidationError):
+        EventEditProposal.model_validate({"title": "Новое название"})
+
+    # Наивный объект datetime без часового пояса вызывает ValidationError
+    with pytest.raises(ValidationError):
+        EventEditProposal(
+            base_updated_at=datetime(2026, 11, 18, 12, 0, 0),
+            title="Новое название",
+        )
+
+    # ISO-строка без указания смещения часового пояса вызывает ValidationError
+    with pytest.raises(ValidationError):
+        EventEditProposal.model_validate(
+            {
+                "base_updated_at": "2026-11-18T12:00:00",
+                "title": "Новое название",
+            }
+        )
+
+
+@pytest.mark.unit
+def test_event_edit_proposal_requires_at_least_one_modified_field() -> None:
+    """
+    Проверка требования передачи хотя бы одного изменяемого поля помимо base_updated_at,
+    поддержки явного сброса опциональных полей в None и наследования ограничений EventUpdate.
+    """
+    now_utc = datetime.now(UTC)
+
+    # Передача только base_updated_at без изменяемых полей отклоняется
+    with pytest.raises(ValidationError) as exc_info:
+        EventEditProposal(base_updated_at=now_utc)
+
+    assert (
+        "Кроме base_updated_at необходимо передать хотя бы одно поле для изменения события."
+        in str(exc_info.value)
+    )
+
+    # Успешное создание при изменении заголовка
+    proposal_title = EventEditProposal(
+        base_updated_at=now_utc,
+        title="Уточненный заголовок",
+    )
+    assert proposal_title.title == "Уточненный заголовок"
+    assert proposal_title.base_updated_at == now_utc
+
+    # Успешное создание при явной очистке необязательных полей в None
+    proposal_clear = EventEditProposal(
+        base_updated_at=now_utc,
+        description=None,
+        end_date=None,
+    )
+    assert proposal_clear.description is None
+    assert "description" in proposal_clear.model_fields_set
+    assert "end_date" in proposal_clear.model_fields_set
+
+    # Запрет сброса обязательного поля title в None (наследуется от EventUpdate)
+    with pytest.raises(ValidationError):
+        EventEditProposal.model_validate(
+            {
+                "base_updated_at": now_utc.isoformat(),
+                "title": None,
+            }
+        )
+
+    # Запрет передачи лишних полей (extra='forbid')
+    with pytest.raises(ValidationError):
+        EventEditProposal.model_validate(
+            {
+                "base_updated_at": now_utc.isoformat(),
+                "title": "Заголовок",
+                "status": "approved",
+            }
+        )
+
+
+@pytest.mark.unit
+def test_submission_create_inherits_strict_media_payload_validation() -> None:
+    """
+    Проверка наследования строгих правил EventCreate и MediaPayload схемой SubmissionCreate:
+    пересчет канонического embed_url, защита от подмены, блокировка недоверенных хостов,
+    контроль лимита 20 вложений и запрет служебных полей.
+    """
+    assert issubclass(SubmissionCreate, EventCreate)
+
+    # Успешная валидация с пересчетом embed_url и игнорированием клиентской подмены
+    valid_submission = SubmissionCreate.model_validate(
+        {
+            "title": "Первая мировая война",
+            "start_date": -1749254400,
+            "category": EventCategory.POLITICS,
+            "media_payload": [
+                {
+                    "media_type": "video",
+                    "url": "https://youtu.be/dQw4w9WgXcQ",
+                    "embed_url": "https://evil.example.com/embed/hack",
+                },
+                {
+                    "media_type": "image",
+                    "url": "https://example.com/photo.jpg",
+                },
+            ],
+        }
+    )
+    assert valid_submission.media_payload is not None
+    assert (
+        valid_submission.media_payload[0].embed_url
+        == "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"
+    )
+    assert valid_submission.media_payload[1].embed_url is None
+
+    # Отклонение видео с недоверенного хоста
+    with pytest.raises(ValidationError):
+        SubmissionCreate.model_validate(
+            {
+                "title": "Событие",
+                "start_date": 1000,
+                "category": EventCategory.CULTURE,
+                "media_payload": [
+                    {
+                        "media_type": "video",
+                        "url": "https://untrusted-video-host.example.org/clip.mp4",
+                    }
+                ],
+            }
+        )
+
+    # Отклонение несовпадения провайдера vk с URL YouTube
+    with pytest.raises(ValidationError):
+        SubmissionCreate.model_validate(
+            {
+                "title": "Событие",
+                "start_date": 1000,
+                "category": EventCategory.CULTURE,
+                "media_payload": [
+                    {
+                        "media_type": "video",
+                        "url": "https://youtu.be/dQw4w9WgXcQ",
+                        "provider": "vk",
+                    }
+                ],
+            }
+        )
+
+    # Отклонение URL с управляющим символом перевода строки
+    with pytest.raises(ValidationError):
+        SubmissionCreate.model_validate(
+            {
+                "title": "Событие",
+                "start_date": 1000,
+                "category": EventCategory.CULTURE,
+                "media_payload": [
+                    {
+                        "media_type": "image",
+                        "url": "https://example.com/img\n.png",
+                    }
+                ],
+            }
+        )
+
+    # Отклонение превышения лимита в 20 медиа-элементов (21 элемент)
+    with pytest.raises(ValidationError):
+        SubmissionCreate.model_validate(
+            {
+                "title": "Событие",
+                "start_date": 1000,
+                "category": EventCategory.CULTURE,
+                "media_payload": [
+                    {
+                        "media_type": "image",
+                        "url": f"https://example.com/pic_{i}.png",
+                    }
+                    for i in range(21)
+                ],
+            }
+        )
+
+    # Отклонение попытки передать служебные поля status или author_id
+    for forbidden_extra in ({"status": "approved"}, {"author_id": 1}):
+        with pytest.raises(ValidationError):
+            SubmissionCreate.model_validate(
+                {
+                    "title": "Событие",
+                    "start_date": 1000,
+                    "category": EventCategory.CULTURE,
+                    **forbidden_extra,
+                }
+            )

@@ -3,38 +3,45 @@ npm notice run vitest run
 
  RUN  v3.2.7 C:/history_timeline
 
- ✓ tests/js/linkPolicy.test.js (77 tests) 22ms
- ✓ tests/js/api.test.js (9 tests) 46ms
- ✓ tests/js/format.test.js (34 tests) 44ms
- ✓ tests/js/resolveMediaUrl.test.js (104 tests) 27ms
- ✓ tests/js/layers.test.js (43 tests) 23ms
- ✓ tests/js/selection.test.js (12 tests) 137ms
- ✓ tests/js/ticks.test.js (14 tests) 33ms
- ✓ tests/js/eventStore.test.js (15 tests) 44ms
- ✓ tests/js/markdownParser.test.js (76 tests) 200ms
- ✓ tests/js/mediaProviders.test.js (37 tests) 20ms
- ✓ tests/js/layout.test.js (25 tests) 27ms
- ✓ tests/js/viewport.test.js (34 tests) 16ms
- ✓ tests/js/editorActions.test.js (36 tests) 13ms
- ✓ tests/js/calendar.test.js (24 tests) 14ms
- ✓ tests/js/clock.test.js (6 tests) 21ms
- ✓ tests/js/categories.test.js (13 tests) 16ms
- ✓ tests/js/markers.test.js (21 tests) 15ms
- ✓ tests/js/focus.test.js (16 tests) 15ms
+ ✓ tests/js/api.test.js (21 tests) 55ms
+ ✓ tests/js/selection.test.js (12 tests) 128ms
+ ✓ tests/js/markdownParser.test.js (76 tests) 169ms
+ ✓ tests/js/auth.test.js (13 tests) 299ms
+ ✓ tests/js/format.test.js (34 tests) 45ms
+ ✓ tests/js/eventStore.test.js (15 tests) 34ms
+ ✓ tests/js/ticks.test.js (14 tests) 25ms
+ ✓ tests/js/resolveMediaUrl.test.js (104 tests) 21ms
+ ✓ tests/js/mediaEmbed.dom.test.js (10 tests) 24ms
+ ✓ tests/js/router.dom.test.js (14 tests) 42ms
+ ✓ tests/js/linkPolicy.test.js (77 tests) 21ms
+ ✓ tests/js/layers.test.js (43 tests) 16ms
+ ✓ tests/js/mediaProviders.test.js (37 tests) 21ms
+ ✓ tests/js/layerPanel.dom.test.js (7 tests) 70ms
+ ✓ tests/js/markdownRenderer.test.js (24 tests) 118ms
+ ✓ tests/js/detailPanel.dom.test.js (11 tests) 75ms
+ ✓ tests/js/markdownEditor.dom.test.js (16 tests) 135ms
+ ✓ tests/js/authMenu.dom.test.js (14 tests) 212ms
+ ✓ tests/js/layout.test.js (25 tests) 16ms
+ ✓ tests/js/clock.test.js (6 tests) 14ms
+ ✓ tests/js/calendar.test.js (24 tests) 11ms
+ ✓ tests/js/register.dom.test.js (13 tests) 515ms
+ ✓ tests/js/session.test.js (18 tests) 10ms
+ ✓ tests/js/viewport.test.js (34 tests) 18ms
+ ✓ tests/js/categories.test.js (13 tests) 11ms
+ ✓ tests/js/editorActions.test.js (36 tests) 15ms
+ ✓ tests/js/markers.test.js (21 tests) 11ms
  ✓ tests/js/rankMapping.test.js (22 tests) 11ms
- ✓ tests/js/scale.test.js (14 tests) 11ms
- ✓ tests/js/hitTest.test.js (8 tests) 8ms
- ✓ tests/js/loadWindow.test.js (25 tests) 9ms
- ✓ tests/js/controller.test.js (5 tests) 4ms
- ✓ tests/js/mediaEmbed.dom.test.js (10 tests) 23ms
- ✓ tests/js/layerPanel.dom.test.js (7 tests) 51ms
- ✓ tests/js/detailPanel.dom.test.js (11 tests) 60ms
- ✓ tests/js/markdownRenderer.test.js (24 tests) 93ms
- ✓ tests/js/markdownEditor.dom.test.js (16 tests) 115ms
- ✓ tests/js/createEvent.dom.test.js (22 tests) 312ms
+ ✓ tests/js/login.dom.test.js (15 tests) 653ms
+ ✓ tests/js/focus.test.js (16 tests) 13ms
+ ✓ tests/js/loadWindow.test.js (25 tests) 8ms
+ ✓ tests/js/hitTest.test.js (8 tests) 4ms
+ ✓ tests/js/scale.test.js (14 tests) 4ms
+ ✓ tests/js/controller.test.js (5 tests) 2ms
+ ✓ tests/js/mySubmissions.dom.test.js (11 tests) 1086ms
+ ✓ tests/js/createEvent.dom.test.js (38 tests) 1095ms
 
- Test Files  29 passed (29)
-      Tests  760 passed (760)
-   Start at  19:22:49
-   Duration  2.91s (transform 1.71s, setup 0ms, collect 5.07s, tests 1.43s, environment 10.32s, prepare 6.56s)
+ Test Files  36 passed (36)
+      Tests  886 passed (886)
+   Start at  19:52:00
+   Duration  2.94s (transform 1.91s, setup 0ms, collect 5.73s, tests 5.01s, environment 10.90s, prepare 6.19s)
 

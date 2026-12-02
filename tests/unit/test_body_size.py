@@ -16,15 +16,23 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from starlette.types import Message, Receive, Scope, Send
 
+from app.api.deps import get_current_principal
 from app.core.config.config import settings
 from app.core.database.database import get_db
-from app.core.enums import CalendarSystem, EventCategory, EventRank, EventStatus
+from app.core.enums import (
+    CalendarSystem,
+    EventCategory,
+    EventRank,
+    EventStatus,
+    UserRole,
+)
 from app.main import app
 from app.middleware.body_size import (
     BODY_SIZE_LIMIT_ERROR_DETAIL,
     BodySizeLimitMiddleware,
 )
 from app.models.event import Event
+from app.schemas.auth import Principal
 
 
 @pytest.mark.unit
@@ -148,7 +156,13 @@ async def test_post_events_within_limit_validates_and_creates_201(
             updated_at=now,
         )
 
+    # Переопределение зависимостей БД и административного субъекта для прохождения require_admin
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_principal] = lambda: Principal(
+        user_id=1,
+        role=UserRole.ADMIN,
+        display_name="Тестовый Администратор",
+    )
     monkeypatch.setattr("app.api.endpoints.events.create_event", mock_create_event)
 
     try:

@@ -14,17 +14,21 @@
     <link rel="stylesheet" href="/static/css/style.css">
 </head>
 <body>
-    <!-- Верхняя фиксированная панель навигации и брендинга -->
+    <!-- Верхняя фиксированная панель навигации, брендинга и меню пользователя -->
     <header class="app-header">
         <!-- Логотип платформы с поддержкой SPA-навигации -->
         <a href="/" data-link class="logo">History Timeline</a>
 
-        <!-- Основной блок навигационных маршрутов -->
+        <!-- Основной блок навигационных маршрутов с ролевой видимостью -->
         <nav class="nav-menu">
             <a href="/" data-link class="nav-link active">Таймлайн</a>
             <a href="/events/new" data-link class="nav-link">Добавить событие</a>
-            <a href="/admin" data-link class="nav-link">Модерация</a>
+            <a href="/submissions" data-link class="nav-link" data-requires-role="user" hidden>Мои заявки</a>
+            <a href="/admin" data-link class="nav-link" data-requires-role="admin" hidden>Модерация</a>
         </nav>
+
+        <!-- Контейнер монтирования компонента меню пользователя (createAuthMenu) -->
+        <div id="auth-menu" class="auth-menu-container"></div>
     </header>
 
     <!-- Точка динамического монтирования представлений клиентского роутера -->

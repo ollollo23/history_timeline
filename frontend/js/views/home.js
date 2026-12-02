@@ -24,6 +24,7 @@ import {
     getCategoryRequest,
     countVisibleLayers,
 } from '../timeline/layers.js';
+import { isAuthenticated, subscribeSession } from '../services/session.js';
 
 /**
  * Форматирование понятного текстового описания текущего масштаба времени на пиксель экрана.
@@ -74,6 +75,7 @@ export function renderHome() {
     let pendingViewportState = null;
     let pendingStoreState = null;
     let pendingSelectionState = null;
+    let sessionUnsubscribe = null;
 
     // Ссылка на последний примененный слепок выбора для предотвращения избыточных DOM-мутаций
     let lastAppliedSelectionState = null;
@@ -147,7 +149,7 @@ export function renderHome() {
         // Загрузка сохраненного состояния слоев из хранилища
         layerState = loadLayerState();
 
-        // Инициализация компонента боковой панели детализации с передачей обработчиков
+        // Инициализация компонента боковой панели детализации с передачей обработчиков и предиката прав
         detailPanel = createDetailPanel(containerElement, {
             onClose: () => {
                 if (timelineController && typeof timelineController.clearSelection === 'function') {
@@ -160,6 +162,24 @@ export function renderHome() {
                     timelineController.focusEvent(child);
                 }
             },
+            canProposeEdit: isAuthenticated,
+        });
+
+        // Подписка на изменения оперативной сессии для немедленного обновления ссылки «Предложить правку»
+        sessionUnsubscribe = subscribeSession(() => {
+            if (
+                detailPanel &&
+                lastAppliedSelectionState &&
+                lastAppliedSelectionState.status === 'idle' &&
+                lastAppliedSelectionState.event
+            ) {
+                detailPanel.render(
+                    lastAppliedSelectionState.event,
+                    lastAppliedSelectionState.children,
+                    lastAppliedSelectionState.childrenError,
+                    lastAppliedSelectionState.childrenTotal
+                );
+            }
         });
 
         /**
@@ -375,6 +395,12 @@ export function renderHome() {
      * Завершает все анимации, слушатели ввода и освобождает ссылки для сборщика мусора.
      */
     const unmount = () => {
+        // Освобождение подписки на состояние сессии до сброса слепка выбора и уничтожения панели
+        if (typeof sessionUnsubscribe === 'function') {
+            sessionUnsubscribe();
+            sessionUnsubscribe = null;
+        }
+
         // Остановка и очистка часов и панели слоев
         if (clock) {
             clock.destroy();

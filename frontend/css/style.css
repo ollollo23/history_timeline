@@ -12,6 +12,16 @@
     /* Системные служебные токены интерфейса */
     --color-badge-neutral: #52525b;
     --color-danger: #ef4444;
+    --color-on-accent: #ffffff;
+    --color-warning: #eab308;
+
+    /* Мягкие полупрозрачные фоны для акцентов, ошибок и статусов заявок */
+    --bg-accent-subtle: rgba(59, 130, 246, 0.14);
+    --bg-danger-subtle: rgba(239, 68, 68, 0.14);
+    --bg-status-pending: rgba(234, 179, 8, 0.14);
+    --bg-status-approved: rgba(16, 185, 129, 0.14);
+    --bg-status-rejected: rgba(239, 68, 68, 0.14);
+    --bg-status-withdrawn: rgba(82, 82, 91, 0.25);
 
     /* Динамические свойства, переопределяемые из JavaScript для цветового кодирования направлений и категорий */
     --layer-color: var(--color-category-other);
@@ -38,6 +48,14 @@
         --border-color: #d4d4d8;
         --color-badge-neutral: #71717a;
         --color-danger: #dc2626;
+        --color-on-accent: #ffffff;
+        --color-warning: #b45309;
+        --bg-accent-subtle: rgba(37, 99, 235, 0.1);
+        --bg-danger-subtle: rgba(220, 38, 38, 0.08);
+        --bg-status-pending: rgba(180, 83, 9, 0.08);
+        --bg-status-approved: rgba(5, 150, 105, 0.08);
+        --bg-status-rejected: rgba(220, 38, 38, 0.08);
+        --bg-status-withdrawn: rgba(113, 113, 122, 0.12);
         --layer-color: var(--color-category-other);
         --badge-color: var(--color-category-other);
         --color-category-culture: #7c3aed;
@@ -59,6 +77,14 @@
     --border-color: #d4d4d8;
     --color-badge-neutral: #71717a;
     --color-danger: #dc2626;
+    --color-on-accent: #ffffff;
+    --color-warning: #b45309;
+    --bg-accent-subtle: rgba(37, 99, 235, 0.1);
+    --bg-danger-subtle: rgba(220, 38, 38, 0.08);
+    --bg-status-pending: rgba(180, 83, 9, 0.08);
+    --bg-status-approved: rgba(5, 150, 105, 0.08);
+    --bg-status-rejected: rgba(220, 38, 38, 0.08);
+    --bg-status-withdrawn: rgba(113, 113, 122, 0.12);
     --layer-color: var(--color-category-other);
     --badge-color: var(--color-category-other);
     --color-category-culture: #7c3aed;
@@ -75,6 +101,11 @@
     box-sizing: border-box;
 }
 
+/* Глобальная защита нативного HTML-атрибута hidden от переопределения flex и grid контейнерами */
+[hidden] {
+    display: none !important;
+}
+
 /* Базовая конфигурация холста документа и типографики приложения */
 body {
     background-color: var(--bg-primary);
@@ -89,6 +120,8 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
     padding: 1rem 2rem;
     background-color: var(--bg-secondary);
     border-bottom: 1px solid var(--border-color);
@@ -1389,6 +1422,18 @@ body {
     color: var(--color-category-economy);
 }
 
+.form-status-info {
+    background-color: var(--bg-accent-subtle);
+    border: 1px solid var(--color-accent);
+    color: var(--color-accent);
+}
+
+.form-status-message a {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+}
+
 /* Кнопка публикации события */
 .submit-event-btn,
 #submit-event-btn {
@@ -1520,6 +1565,675 @@ body {
 }
 
 /* ==============================================================================
+   МЕНЮ ПОЛЬЗОВАТЕЛЯ В ШАПКЕ ПРИЛОЖЕНИЯ (AUTH MENU)
+   ============================================================================== */
+
+/* Контейнер монтирования и внутренняя обертка пользовательского меню */
+.auth-menu-container,
+.auth-menu {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+/* Отображаемое имя текущего пользователя с усечением длинных строк */
+.auth-menu-user,
+.auth-menu__name {
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    font-weight: 500;
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Бейдж роли администратора в шапке */
+.auth-menu-role-badge,
+.auth-menu__badge {
+    display: inline-flex;
+    align-items: center;
+    background-color: var(--bg-accent-subtle);
+    border: 1px solid var(--color-accent);
+    color: var(--color-accent);
+    border-radius: 999px;
+    padding: 0.15rem 0.55rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Ссылки входа и регистрации в шапке */
+.auth-menu__link {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.35rem 0.75rem;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    color: var(--text-secondary);
+    text-decoration: none;
+    font-size: 0.9rem;
+    font-weight: 500;
+    transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.auth-menu__link--register {
+    background-color: var(--bg-accent);
+    border-color: var(--border-color);
+    color: var(--text-primary);
+}
+
+.auth-menu__link:hover {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+}
+
+.auth-menu__link:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* Кнопка выхода из системы в шапке */
+.auth-menu__logout {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.35rem 0.75rem;
+    background-color: var(--bg-accent);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.auth-menu__logout:hover:not(:disabled) {
+    border-color: var(--color-danger);
+    color: var(--color-danger);
+}
+
+.auth-menu__logout:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.auth-menu__logout:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* ==============================================================================
+   ЭКРАНЫ ВХОДА И РЕГИСТРАЦИИ (LOGIN & REGISTER VIEWS)
+   ============================================================================== */
+
+/* Центрированная карточка экрана аутентификации */
+.auth-view {
+    max-width: 460px;
+    margin: 1.5rem auto;
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 2rem;
+}
+
+.auth-card {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.auth-card__title,
+.auth-view h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0;
+}
+
+/* Вертикальная форма аутентификации */
+.auth-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+/* Группа поля формы входа и регистрации */
+.auth-form-field,
+.auth-form__field,
+.auth-form > div,
+.auth-form .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.auth-form label,
+.auth-form__label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.auth-form input,
+.auth-form__input {
+    width: 100%;
+    padding: 0.55rem 0.75rem;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease;
+}
+
+.auth-form input:focus,
+.auth-form__input:focus {
+    border-color: var(--color-accent);
+}
+
+.auth-form input:focus-visible,
+.auth-form__input:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+}
+
+/* Общий контейнер ошибок формы аутентификации */
+.auth-form-error,
+.auth-form__error {
+    background-color: var(--bg-danger-subtle);
+    border: 1px solid var(--color-danger);
+    color: var(--color-danger);
+    padding: 0.65rem 0.85rem;
+    border-radius: 4px;
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+/* Компактное сообщение об ошибке под конкретным полем */
+.auth-form__field-error {
+    color: var(--color-danger);
+    font-size: 0.8rem;
+    line-height: 1.35;
+}
+
+/* Живой счетчик нормализованной длины пароля */
+.password-length-hint,
+.auth-form__counter {
+    font-family: monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+.password-length-hint[data-valid="true"],
+.auth-form__counter[data-valid="true"] {
+    color: var(--color-success);
+}
+
+.password-length-hint[data-valid="false"],
+.auth-form__counter[data-valid="false"] {
+    color: var(--color-warning);
+}
+
+/* Блок кнопки отправки формы аутентификации */
+.auth-form__actions {
+    margin-top: 0.25rem;
+}
+
+.auth-form button[type="submit"] {
+    width: 100%;
+    padding: 0.65rem 1rem;
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: opacity 0.15s ease;
+}
+
+.auth-form button[type="submit"]:hover:not(:disabled) {
+    opacity: 0.92;
+}
+
+.auth-form button[type="submit"]:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.auth-form button[type="submit"]:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* Подвал карточки с переключением между входом и регистрацией */
+.auth-card__footer,
+.auth-view__footer {
+    padding-top: 1rem;
+    border-top: 1px solid var(--border-color);
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+.auth-card__footer a,
+.auth-view__footer a {
+    color: var(--color-accent);
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.auth-card__footer a:hover,
+.auth-view__footer a:hover {
+    text-decoration: underline;
+}
+
+.auth-card__footer a:focus-visible,
+.auth-view__footer a:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* ==============================================================================
+   ЛИЧНЫЙ КАБИНЕТ ПОЛЬЗОВАТЕЛЬСКИХ ЗАЯВОК (MY SUBMISSIONS)
+   ============================================================================== */
+
+/* Основной контейнер экрана списка заявок */
+.submissions-view {
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 2rem;
+    margin-bottom: 1.5rem;
+}
+
+/* Шапка экрана с заголовком и кнопкой предложения нового события */
+.submissions-view__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.submissions-view__title,
+.submissions-view h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0;
+}
+
+.submissions-view__header .btn {
+    padding: 0.5rem 0.95rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.submissions-view__header .btn:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+.submissions-view__header .btn:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* Панель фильтрации заявок по статусу */
+.submissions-view__toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+
+.submissions-view__filter-label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
+#submissions-status-filter,
+.submissions-view__filter {
+    padding: 0.5rem 0.75rem;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    font-family: inherit;
+    min-width: 240px;
+    outline: none;
+    transition: border-color 0.15s ease;
+}
+
+#submissions-status-filter:focus,
+.submissions-view__filter:focus {
+    border-color: var(--color-accent);
+}
+
+#submissions-status-filter:focus-visible,
+.submissions-view__filter:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+}
+
+/* Состояния загрузки, пустого списка и ошибок */
+.submissions-view__loading {
+    padding: 1rem 0;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+.submissions-view__empty {
+    margin-top: 1rem;
+    padding: 2rem 1rem;
+    border: 1px dashed var(--border-color);
+    border-radius: 6px;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 0.95rem;
+}
+
+.submissions-view__error {
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    background-color: var(--bg-danger-subtle);
+    border: 1px solid var(--color-danger);
+    border-radius: 4px;
+    color: var(--color-danger);
+    font-size: 0.875rem;
+}
+
+/* Вертикальный список карточек заявок */
+.submission-list,
+.submissions-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    margin-top: 1rem;
+}
+
+/* Отдельная карточка пользовательской заявки */
+.submission-item,
+.submissions-list__item {
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* Верхняя строка карточки заявки */
+.submissions-list__header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.submissions-list__title {
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin: 0;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* Строка метаданных: тип операции и локальная дата создания */
+.submissions-list__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    font-size: 0.825rem;
+    color: var(--text-secondary);
+}
+
+.submissions-list__type {
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.submissions-list__date {
+    font-family: monospace;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+}
+
+/* Комментарий модератора внутри карточки */
+.submissions-list__comment {
+    padding: 0.55rem 0.75rem;
+    border-left: 3px solid var(--border-color);
+    background-color: var(--bg-secondary);
+    border-radius: 0 4px 4px 0;
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    line-height: 1.45;
+}
+
+/* Базовый бейдж статуса заявки */
+.submission-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+
+/* Четыре цветовых модификатора статуса строго через переменные тем */
+.submission-status-pending {
+    background-color: var(--bg-status-pending);
+    color: var(--color-warning);
+    border-color: var(--color-warning);
+}
+
+.submission-status-approved {
+    background-color: var(--bg-status-approved);
+    color: var(--color-success);
+    border-color: var(--color-success);
+}
+
+.submission-status-rejected {
+    background-color: var(--bg-status-rejected);
+    color: var(--color-danger);
+    border-color: var(--color-danger);
+}
+
+.submission-status-withdrawn {
+    background-color: var(--bg-status-withdrawn);
+    color: var(--text-secondary);
+    border-color: var(--color-badge-neutral);
+}
+
+/* Нижняя панель действий карточки заявки */
+.submission-actions,
+.submissions-list__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.submissions-list__confirm-text {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin-right: 0.25rem;
+}
+
+.submissions-list__withdraw-btn,
+.submissions-list__cancel-btn,
+.submissions-list__confirm-btn {
+    padding: 0.35rem 0.75rem;
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.submissions-list__withdraw-btn:hover:not(:disabled),
+.submissions-list__cancel-btn:hover:not(:disabled) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+.submissions-list__confirm-btn {
+    border-color: var(--color-danger);
+    color: var(--color-danger);
+    background-color: transparent;
+}
+
+.submissions-list__confirm-btn:hover:not(:disabled) {
+    background-color: var(--bg-danger-subtle);
+}
+
+.submissions-list__withdraw-btn:disabled,
+.submissions-list__cancel-btn:disabled,
+.submissions-list__confirm-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.submissions-list__withdraw-btn:focus-visible,
+.submissions-list__cancel-btn:focus-visible,
+.submissions-list__confirm-btn:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* Кнопка постраничной дозагрузки списка заявок */
+.submissions-view__pagination {
+    display: flex;
+    justify-content: center;
+    margin-top: 1.25rem;
+}
+
+#submissions-load-more {
+    padding: 0.55rem 1.25rem;
+    font-size: 0.9rem;
+    font-weight: 500;
+}
+
+#submissions-load-more:hover:not(:disabled) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+#submissions-load-more:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+#submissions-load-more:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* ==============================================================================
+   КАРТОЧКА ЗАПРЕТА ДОСТУПА И ДЕЙСТВИЕ ПРЕДЛОЖЕНИЯ ПРАВКИ В БОКОВОЙ ПАНЕЛИ
+   ============================================================================== */
+
+/* Встроенная карточка отказа в правах доступа (маршрутизатор /admin) */
+.forbidden-card,
+.router-forbidden-card {
+    border-color: var(--color-warning);
+}
+
+.forbidden-card h1,
+.router-forbidden-card h1 {
+    color: var(--color-warning);
+}
+
+.forbidden-card p,
+.router-forbidden-card p {
+    color: var(--text-secondary);
+    line-height: 1.55;
+}
+
+.forbidden-card .router-error-link a,
+.router-forbidden-card .router-error-link a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.5rem 0.95rem;
+    background-color: var(--bg-accent);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    color: var(--text-primary);
+    text-decoration: none;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.forbidden-card .router-error-link a:hover,
+.router-forbidden-card .router-error-link a:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+.forbidden-card .router-error-link a:focus-visible,
+.router-forbidden-card .router-error-link a:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* Нижний блок пользовательских действий в боковой панели детализации события */
+.timeline-detail-actions {
+    margin-top: 1rem;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--border-color);
+}
+
+/* Ссылка-кнопка «Предложить правку» в боковой панели */
+.timeline-detail-propose-edit {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 0.55rem 0.9rem;
+    border-radius: 4px;
+    background-color: var(--bg-accent);
+    border: 1px solid var(--color-accent);
+    color: var(--color-accent);
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.timeline-detail-propose-edit:hover {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+.timeline-detail-propose-edit:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
+/* ==============================================================================
    АДАПТИВНОСТЬ ДЛЯ МОБИЛЬНЫХ ЭКРАНОВ
    ============================================================================== */
 
@@ -1528,6 +2242,22 @@ body {
         padding: 1rem;
         flex-direction: column;
         gap: 0.75rem;
+    }
+
+    .nav-menu {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.6rem 1rem;
+    }
+
+    .auth-menu-container,
+    .auth-menu {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .app-content {
+        padding: 1.25rem 1rem;
     }
 
     .timeline-detail-panel {
@@ -1559,5 +2289,80 @@ body {
 
     .markdown-editor-toolbar {
         gap: 0.2rem;
+    }
+
+    .submissions-view__filter,
+    #submissions-status-filter {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .app-content {
+        padding: 1rem 0.75rem;
+    }
+
+    .view-card,
+    .auth-view,
+    .submissions-view {
+        padding: 1.1rem 1rem;
+    }
+
+    .auth-view {
+        margin: 0.75rem auto;
+    }
+
+    .auth-menu-user,
+    .auth-menu__name {
+        max-width: 140px;
+    }
+
+    .submissions-view__header {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .submissions-view__header .btn {
+        width: 100%;
+    }
+
+    .submissions-view__toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .submissions-view__filter,
+    #submissions-status-filter {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .submission-item,
+    .submissions-list__item {
+        padding: 0.85rem;
+    }
+
+    .submissions-list__header {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.45rem;
+    }
+
+    .submissions-list__meta {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.25rem;
+    }
+
+    .submission-actions,
+    .submissions-list__actions {
+        gap: 0.5rem;
+    }
+
+    .submission-actions button,
+    .submissions-list__actions button {
+        min-height: 36px;
     }
 }

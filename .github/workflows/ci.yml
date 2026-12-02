@@ -130,7 +130,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
-      # Шаг 4: Исполнение набора тестов с формированием терминального отчета покрытия кода
+      # Шаг 4: Одноразовая генерация криптографически стойкого ключа JWT на каждый прогон CI
+      # без хранения значения в секретах репозитория и с обязательным маскированием в логах
+      - name: Generate ephemeral JWT secret key
+        run: |
+          JWT_KEY=$(openssl rand -hex 32)
+          echo "::add-mask::$JWT_KEY"
+          echo "JWT_SECRET_KEY=$JWT_KEY" >> "$GITHUB_ENV"
+
+      # Шаг 5: Исполнение набора тестов с формированием терминального отчета покрытия кода
       # Наложение схемы выполняет фикстура apply_migrations в tests/integration/conftest.py
       - name: Run test suite with coverage
         run: pytest

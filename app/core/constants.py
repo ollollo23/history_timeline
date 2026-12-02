@@ -153,22 +153,134 @@ DEFAULT_EMBED_ALLOWED_HOSTS: Final[list[str]] = [
 Формируется автоматически из реестра MEDIA_EMBED_HOSTS_BY_PROVIDER без дублирования литералов.
 """
 
+# Политика учетных данных и паролей (NIST SP 800-63B-4)
+PASSWORD_MIN_LENGTH: Final[int] = 15
+"""
+Минимальная допустимая длина пароля в символах после нормализации NFKC (NIST SP 800-63B-4).
+"""
+
+PASSWORD_MAX_LENGTH: Final[int] = 128
+"""
+Максимальная допустимая длина пароля в символах после нормализации NFKC.
+"""
+
+PASSWORD_EXECUTOR_THREAD_PREFIX: Final[str] = "password-hash"
+"""
+Префикс имен рабочих потоков выделенного ThreadPoolExecutor для хеширования паролей Argon2id.
+"""
+
+EMAIL_MAX_LENGTH: Final[int] = 254
+"""
+Максимальная допустимая длина адреса электронной почты в символах (RFC 5321).
+"""
+
+DISPLAY_NAME_MIN_LENGTH: Final[int] = 2
+"""
+Минимальная допустимая длина отображаемого имени пользователя в символах.
+"""
+
+DISPLAY_NAME_MAX_LENGTH: Final[int] = 64
+"""
+Максимальная допустимая длина отображаемого имени пользователя в символах.
+"""
+
+# Лимиты буферных заявок и пагинации
+MAX_PENDING_SUBMISSIONS_PER_USER: Final[int] = 20
+"""
+Максимальное количество ожидающих модерации заявок (status='pending') на одного автора.
+"""
+
+SUBMISSIONS_PAGE_MAX_LIMIT: Final[int] = 100
+"""
+Максимальный размер страницы при постраничной выборке заявок пользователя.
+"""
+
+# Параметры JWT, refresh-токенов и сессионных cookie
+REFRESH_TOKEN_BYTES: Final[int] = 32
+"""
+Длина энтропии случайного refresh-токена в байтах до кодирования в URL-safe Base64.
+"""
+
+REFRESH_TOKEN_MIN_LENGTH: Final[int] = 43
+"""
+Минимальная допустимая длина URL-safe Base64 представления 32-байтного refresh-токена
+без символов выравнивания '='.
+"""
+
+REFRESH_TOKEN_HASH_LENGTH: Final[int] = 64
+"""
+Фиксированная длина шестнадцатеричного SHA-256 дайджеста refresh-токена в нижнем регистре.
+"""
+
+REFRESH_TOKEN_REUSE_GRACE_SECONDS: Final[int] = 10
+"""
+Льготное окно (в секундах) для параллельных запросов обновления токена из разных вкладок.
+"""
+
+REFRESH_COOKIE_PATH: Final[str] = "/api/v1/auth"
+"""
+Область действия пути HTTP-only cookie для хранения refresh-токена.
+"""
+
+JWT_ALGORITHM: Final[str] = "HS256"
+"""
+Алгоритм симметричной криптографической подписи JWT access-токенов.
+"""
+
+JWT_LEEWAY_SECONDS: Final[int] = 10
+"""
+Допуск расхождения системных часов (в секундах) при проверке временных меток JWT.
+"""
+
+JWT_MAX_TOKEN_LENGTH: Final[int] = 4096
+"""
+Предельная допустимая длина строки JWT access-токена до криптографического декодирования.
+"""
+
+MAX_BEARER_TOKEN_LENGTH: Final[int] = JWT_MAX_TOKEN_LENGTH
+"""
+Предельная допустимая длина строки Bearer-токена до криптографического декодирования.
+"""
+
+ACCESS_TOKEN_TYPE: Final[str] = "access"
+"""
+Ожидаемое значение поля type в полезной нагрузке выпускаемых access-токенов.
+"""
+
 # Явное декларирование публичного интерфейса модуля констант в строгом алфавитном порядке
 __all__: list[str] = [
+    "ACCESS_TOKEN_TYPE",
     "DEFAULT_EMBED_ALLOWED_HOSTS",
+    "DISPLAY_NAME_MAX_LENGTH",
+    "DISPLAY_NAME_MIN_LENGTH",
+    "EMAIL_MAX_LENGTH",
     "EVENT_DESCRIPTION_MAX_LENGTH",
+    "JWT_ALGORITHM",
+    "JWT_LEEWAY_SECONDS",
+    "JWT_MAX_TOKEN_LENGTH",
+    "MAX_BEARER_TOKEN_LENGTH",
+    "MAX_PENDING_SUBMISSIONS_PER_USER",
     "MEDIA_CANONICAL_EMBED_HOST_BY_PROVIDER",
     "MEDIA_EMBED_HOSTS_BY_PROVIDER",
     "MEDIA_HOSTS_BY_PROVIDER",
     "MEDIA_TITLE_MAX_LENGTH",
     "MEDIA_URL_MAX_LENGTH",
+    "PASSWORD_EXECUTOR_THREAD_PREFIX",
+    "PASSWORD_MAX_LENGTH",
+    "PASSWORD_MIN_LENGTH",
     "RANGE_SAMPLE_HASH_MODULUS",
     "RANGE_SAMPLE_HASH_MULTIPLIER",
+    "REFRESH_COOKIE_PATH",
+    "REFRESH_TOKEN_BYTES",
+    "REFRESH_TOKEN_HASH_LENGTH",
+    "REFRESH_TOKEN_MIN_LENGTH",
+    "REFRESH_TOKEN_REUSE_GRACE_SECONDS",
     "SECONDS_PER_CENTURY_AVG",
     "SECONDS_PER_DAY",
     "SECONDS_PER_HOUR",
     "SECONDS_PER_MINUTE",
     "SECONDS_PER_YEAR_AVG",
+    "SUBMISSIONS_PAGE_MAX_LIMIT",
     "TIMELINE_MAX_TIMESTAMP",
     "TIMELINE_MIN_TIMESTAMP",
     "TIME_UNIT",

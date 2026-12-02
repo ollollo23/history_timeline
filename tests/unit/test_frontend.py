@@ -11,7 +11,14 @@ import pytest
 from fastapi import status
 from httpx import AsyncClient
 
-from app.core.constants import EVENT_DESCRIPTION_MAX_LENGTH
+from app.core.constants import (
+    DISPLAY_NAME_MAX_LENGTH,
+    DISPLAY_NAME_MIN_LENGTH,
+    EMAIL_MAX_LENGTH,
+    EVENT_DESCRIPTION_MAX_LENGTH,
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+)
 from app.core.enums import EventCategory, EventRank
 
 
@@ -395,3 +402,86 @@ async def test_event_description_max_length_constant_synchronization(
 
     client_limit = int(match.group(1))
     assert client_limit == EVENT_DESCRIPTION_MAX_LENGTH
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/static/js/services/session.js",
+        "/static/js/services/auth.js",
+        "/static/js/navigation.js",
+        "/static/js/components/authMenu.js",
+        "/static/js/views/login.js",
+        "/static/js/views/register.js",
+        "/static/js/views/my_submissions.js",
+    ],
+)
+async def test_serve_step_5a_auth_and_submission_modules(
+    async_client: AsyncClient,
+    path: str,
+) -> None:
+    """
+    Параметризованная проверка сетевой отдачи семи новых JavaScript-модулей шага 5а.
+    Контролирует доступность сервисов сессий и аутентификации, модулей навигации
+    и меню пользователя, а также представлений входа, регистрации и заявок со статусом
+    200 OK и MIME-типом JavaScript.
+    """
+    response = await async_client.get(path)
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "javascript" in response.headers["content-type"].lower()
+
+
+@pytest.mark.unit
+async def test_router_js_contains_auth_and_submission_routes(
+    async_client: AsyncClient,
+) -> None:
+    """
+    Проверка наличия клиентских маршрутов аутентификации и пользовательских заявок
+    (/login, /register, /submissions, /events/edit) в таблице маршрутов router.js.
+    """
+    response = await async_client.get("/static/js/router.js")
+    assert response.status_code == status.HTTP_200_OK
+
+    for route_path in ("/login", "/register", "/submissions", "/events/edit"):
+        assert f"'{route_path}'" in response.text or f'"{route_path}"' in response.text, (
+            f"Маршрут '{route_path}' не найден в коде router.js"
+        )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("constant_name", "expected_value"),
+    [
+        ("PASSWORD_MIN_LENGTH", PASSWORD_MIN_LENGTH),
+        ("PASSWORD_MAX_LENGTH", PASSWORD_MAX_LENGTH),
+        ("DISPLAY_NAME_MIN_LENGTH", DISPLAY_NAME_MIN_LENGTH),
+        ("DISPLAY_NAME_MAX_LENGTH", DISPLAY_NAME_MAX_LENGTH),
+        ("EMAIL_MAX_LENGTH", EMAIL_MAX_LENGTH),
+    ],
+)
+async def test_auth_validation_constants_synchronization(
+    async_client: AsyncClient,
+    constant_name: str,
+    expected_value: int,
+) -> None:
+    """
+    Параметризованная проверка кросс-контурной синхронизации констант валидации
+    аутентификации между клиентским модулем timeline/constants.js и серверным
+    модулем ядра app/core/constants.py.
+    """
+    response = await async_client.get("/static/js/timeline/constants.js")
+    assert response.status_code == status.HTTP_200_OK
+
+    match = re.search(
+        rf"export\s+const\s+{constant_name}\s*=\s*(\d+)",
+        response.text,
+    )
+    assert match is not None, f"Константа {constant_name} не найдена в файле constants.js"
+
+    client_limit = int(match.group(1))
+    assert client_limit == expected_value, (
+        f"Значение {constant_name} в constants.js ({client_limit}) "
+        f"не совпадает с серверным ({expected_value})"
+    )

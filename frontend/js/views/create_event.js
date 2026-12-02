@@ -1,24 +1,31 @@
 /**
- * Модуль представления экрана добавления нового исторического события.
+ * Универсальный модуль представлений для подачи заявок на создание нового события
+ * (/events/new) и предложения правки опубликованного события (/events/edit?id=...).
+ *
  * Реализует контракт жизненного цикла SPA-представлений { html, mount, unmount },
- * интеграцию текстового редактора Markdown с предпросмотром, динамический реестр
- * медиа-вложений (до 20 элементов), парсинг календарных дат ДД.ММ.ГГГГ ЧЧ:ММ:СС
- * в секунды Unix, программное наполнение селектора категорий через DOM API,
- * унифицированную валидацию медиа-ресурсов, структурную маршрутизацию
- * ошибок валидации HTTP 422 и полную совместимость с CSP без unsafe-inline.
+ * двустороннее преобразование календарных дат ДД.ММ.ГГГГ ЧЧ:ММ:СС <-> секунды Unix
+ * на базе пролептической арифметики calendar.js, интеграцию редактора Markdown,
+ * динамический реестр медиа-вложений (до 20 элементов), вычисление дельты изменений
+ * с сохранением точной строки base_updated_at и безопасную маршрутизацию ошибок API.
  */
 
-import { createEvent, ApiError } from '../services/api.js';
+import {
+    ApiError,
+    createSubmission,
+    fetchEventById,
+    proposeEventEdit,
+} from '../services/api.js';
+import { navigate } from '../navigation.js';
 import { CATEGORY_REGISTRY } from '../timeline/categories.js';
 import { createMarkdownEditor } from '../components/markdownEditor.js';
 import { resolveMediaUrl } from '../media/resolveMediaUrl.js';
-import { civilToTimestamp } from '../timeline/calendar.js';
+import { civilToTimestamp, timestampToCivil } from '../timeline/calendar.js';
 import {
     EVENT_DESCRIPTION_MAX_LENGTH,
     MEDIA_TITLE_MAX_LENGTH,
     MEDIA_URL_MAX_LENGTH,
-    TIMELINE_MIN_TIMESTAMP,
     TIMELINE_MAX_TIMESTAMP,
+    TIMELINE_MIN_TIMESTAMP,
 } from '../timeline/constants.js';
 
 /**
@@ -28,10 +35,16 @@ import {
 const MAX_MEDIA_ITEMS = 20;
 
 /**
- * Проверяет, является ли год високосным по григорианскому календарю.
+ * Допустимые значения типа медиа-вложения в селекторе строки.
+ * @type {readonly string[]}
+ */
+const ALLOWED_MEDIA_TYPES = Object.freeze(['image', 'video', 'audio', 'link']);
+
+/**
+ * Проверяет, является ли год високосным по пролептическому григорианскому календарю.
  *
- * @param {number} year Календарный год.
- * @returns {boolean} True, если год високосный.
+ * @param {number} year - Астрономический календарный год.
+ * @returns {boolean} Флаг високосного года.
  */
 function isLeapYear(year) {
     return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
@@ -40,9 +53,9 @@ function isLeapYear(year) {
 /**
  * Возвращает количество дней в указанном месяце с учетом високосности года.
  *
- * @param {number} year Год.
- * @param {number} month Месяц (1-12).
- * @returns {number} Количество дней (28-31).
+ * @param {number} year - Астрономический год.
+ * @param {number} month - Номер месяца (1-12).
+ * @returns {number} Количество дней в месяце (28-31).
  */
 function getDaysInMonth(year, month) {
     if (month === 2) {
@@ -56,9 +69,10 @@ function getDaysInMonth(year, month) {
 
 /**
  * Выполняет синтаксический анализ и валидацию календарной строки даты и времени.
- * Поддерживает формат ДД.ММ.ГГГГ ЧЧ:ММ:СС, а также резервный ввод секунд Unix.
+ * Поддерживает формат ДД.ММ.ГГГГ ЧЧ:ММ:СС (включая отрицательные и нулевой годы),
+ * а также резервный ввод целых секунд Unix.
  *
- * @param {unknown} value Строковое представление даты.
+ * @param {unknown} value - Строковое представление даты.
  * @returns {{ success: boolean, timestamp?: number | null, error?: string }} Результат разбора.
  */
 export function parseDateTimeInput(value) {
@@ -131,20 +145,209 @@ export function parseDateTimeInput(value) {
 }
 
 /**
- * Создает экземпляр экрана создания исторического события.
+ * Форматирует целочисленную временную метку в секундах Unix в каноническую строку
+ * формата ДД.ММ.ГГГГ ЧЧ:ММ:СС с использованием пролептической арифметики timestampToCivil.
  *
+ * Гарантирует побитовое тождество parseDateTimeInput(formatDateTimeInput(ts)).timestamp === ts
+ * на всем диапазоне [TIMELINE_MIN_TIMESTAMP, TIMELINE_MAX_TIMESTAMP], включая нулевой год,
+ * отрицательные шестизначные астрономические годы и високосные даты.
+ *
+ * @param {unknown} timestamp - Временная метка в секундах Unix.
+ * @returns {string} Форматированная дата либо пустая строка для некорректного значения.
+ */
+export function formatDateTimeInput(timestamp) {
+    if (
+        timestamp === null ||
+        timestamp === undefined ||
+        typeof timestamp !== 'number' ||
+        !Number.isFinite(timestamp)
+    ) {
+        return '';
+    }
+
+    const intSeconds = Math.trunc(timestamp);
+    const parts = timestampToCivil(intSeconds);
+
+    const dd = String(parts.day).padStart(2, '0');
+    const mm = String(parts.month).padStart(2, '0');
+    const yyyy =
+        parts.year < 0
+            ? '-' + String(Math.abs(parts.year)).padStart(4, '0')
+            : String(parts.year).padStart(4, '0');
+    const hh = String(parts.hour).padStart(2, '0');
+    const mi = String(parts.minute).padStart(2, '0');
+    const ss = String(parts.second).padStart(2, '0');
+
+    return `${dd}.${mm}.${yyyy} ${hh}:${mi}:${ss}`;
+}
+
+/**
+ * Извлекает и валидирует строго положительный целочисленный идентификатор id
+ * из строки параметров URL.
+ *
+ * @param {string} searchString - Строка запроса window.location.search.
+ * @returns {number | null} Безопасное положительное целое число либо null.
+ */
+function parsePositiveIntId(searchString) {
+    const params = new URLSearchParams(searchString || '');
+    const rawId = params.get('id');
+
+    if (typeof rawId !== 'string' || !/^[1-9]\d*$/.test(rawId)) {
+        return null;
+    }
+
+    const parsed = Number(rawId);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+        return null;
+    }
+
+    return parsed;
+}
+
+/**
+ * Возвращает текущий относительный путь приложения с сохранением строки запроса
+ * для передачи в параметр next при перенаправлении на экран входа.
+ *
+ * @returns {string} Относительный путь вида '/events/edit?id=42' или '/'.
+ */
+function getCurrentRelativePath() {
+    if (typeof window === 'undefined' || !window.location) {
+        return '/';
+    }
+
+    return (window.location.pathname || '/') + (window.location.search || '');
+}
+
+/**
+ * Приводит коллекцию медиа-вложений к каноническому виду для точного сравнения
+ * исходного состояния события и текущих значений формы без учета вычисляемых полей.
+ *
+ * @param {unknown} mediaList - Массив медиа-объектов либо null.
+ * @returns {Array<{ media_type: string, url: string, title: string | null }> | null}
+ */
+function normalizeMediaForComparison(mediaList) {
+    if (!Array.isArray(mediaList) || mediaList.length === 0) {
+        return null;
+    }
+
+    return mediaList.map((item) => {
+        const rawTitle = item && typeof item.title === 'string' ? item.title.trim() : '';
+        return {
+            media_type: String((item && item.media_type) || ''),
+            url: String((item && item.url) || '').trim(),
+            title: rawTitle.length > 0 ? rawTitle : null,
+        };
+    });
+}
+
+/**
+ * Сравнивает две коллекции медиа-вложений после канонической нормализации.
+ *
+ * @param {unknown} left - Исходная коллекция медиа-вложений.
+ * @param {unknown} right - Текущая коллекция медиа-вложений из формы.
+ * @returns {boolean} Флаг эквивалентности коллекций.
+ */
+function areMediaPayloadsEqual(left, right) {
+    const normLeft = normalizeMediaForComparison(left);
+    const normRight = normalizeMediaForComparison(right);
+
+    if (normLeft === null && normRight === null) {
+        return true;
+    }
+    if (normLeft === null || normRight === null) {
+        return false;
+    }
+    if (normLeft.length !== normRight.length) {
+        return false;
+    }
+
+    for (let i = 0; i < normLeft.length; i++) {
+        if (
+            normLeft[i].media_type !== normRight[i].media_type ||
+            normLeft[i].url !== normRight[i].url ||
+            normLeft[i].title !== normRight[i].title
+        ) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Вычисляет объект изменений (diff) между эталонным снимком события и текущими
+ * значениями формы для отправки в схеме EventEditProposal (без base_updated_at).
+ *
+ * @param {Record<string, unknown>} initialSnapshot - Эталонный снимок загруженного события.
+ * @param {Record<string, unknown>} currentValues - Текущие провалидированные значения формы.
+ * @returns {Record<string, unknown>} Словарь только изменившихся полей.
+ */
+function buildEditDiffPayload(initialSnapshot, currentValues) {
+    const diff = {};
+    const scalarFields = ['title', 'start_date', 'end_date', 'category', 'rank', 'description'];
+
+    for (const field of scalarFields) {
+        if (currentValues[field] !== initialSnapshot[field]) {
+            diff[field] = currentValues[field];
+        }
+    }
+
+    if (!areMediaPayloadsEqual(initialSnapshot.media_payload, currentValues.media_payload)) {
+        diff.media_payload = currentValues.media_payload;
+    }
+
+    return diff;
+}
+
+/**
+ * Безопасно очищает содержимое DOM-элемента без строковых операций над HTML.
+ *
+ * @param {Element | null} element - Очищаемый DOM-узел.
+ * @returns {void}
+ */
+function clearElement(element) {
+    if (!element) {
+        return;
+    }
+
+    if (typeof element.replaceChildren === 'function') {
+        element.replaceChildren();
+        return;
+    }
+
+    while (element.firstChild) {
+        element.removeChild(element.firstChild);
+    }
+}
+
+/**
+ * Общая фабрика представления формы создания новой заявки и предложения правки события.
+ *
+ * @param {object} params - Параметры конфигурации режима формы.
+ * @param {'create' | 'edit'} params.mode - Режим работы формы.
  * @returns {{
  *   html: string,
- *   mount: (container: HTMLElement) => void,
+ *   mount: (container: HTMLElement) => (() => void),
  *   unmount: () => void
- * }} Контракт жизненного цикла представления.
+ * }} Контракт жизненного цикла SPA-представления.
  */
-export function renderCreateEvent() {
+function createEventFormView({ mode }) {
+    const isEditMode = mode === 'edit';
+    const headingText = isEditMode
+        ? 'Предложить правку события'
+        : 'Добавить историческое событие';
+    const subtitleText = isEditMode
+        ? 'Форма предложения изменений для опубликованного исторического события с проверкой актуальности версии.'
+        : 'Форма предложения события на ось времени с хронологической привязкой, форматированным описанием и медиа-материалами.';
+    const defaultSubmitText = isEditMode
+        ? 'Отправить правку на модерацию'
+        : 'Отправить на модерацию';
+
     const html = `
         <section class="view-card create-event-view">
             <header class="view-card-header">
-                <h1>Добавить историческое событие</h1>
-                <p class="view-card-subtitle">Форма добавления события на ось времени с хронологической привязкой, форматированным описанием и медиа-материалами.</p>
+                <h1>${headingText}</h1>
+                <p class="view-card-subtitle">${subtitleText}</p>
             </header>
 
             <form id="create-event-form" class="create-event-form" novalidate>
@@ -217,31 +420,115 @@ export function renderCreateEvent() {
                 </section>
 
                 <!-- Общий блок системных уведомлений и статусов -->
-                <div id="form-status-message" class="form-status-message"></div>
+                <div id="form-status-message" class="form-status-message" role="status" aria-live="polite"></div>
 
                 <!-- Подвал формы с кнопкой отправки -->
                 <div class="form-actions form-actions-create">
-                    <button id="submit-event-btn" type="submit" class="btn btn-primary btn-submit-event">Опубликовать событие</button>
+                    <button id="submit-event-btn" type="submit" class="btn btn-primary btn-submit-event">${defaultSubmitText}</button>
                 </div>
             </form>
         </section>
     `;
 
-    // Внутреннее состояние представления для методов mount и unmount
+    // Внутреннее состояние экземпляра представления
+    let isUnmounted = false;
+    let isSubmitting = false;
+    let isEditReady = !isEditMode;
+    let eventId = null;
+    let baseUpdatedAt = null;
+    let initialSnapshot = null;
+    let loadController = null;
+
+    let docRef = null;
     let markdownEditor = null;
-    let mediaItems = [];
+    const mediaItems = [];
     let formEl = null;
     let submitBtnEl = null;
     let addMediaBtnEl = null;
     let mediaListEl = null;
     let mediaCounterEl = null;
     let statusMessageEl = null;
+    let reloadBtnEl = null;
 
     let onSubmitHandler = null;
     let onAddMediaHandler = null;
+    let onReloadClickHandler = null;
 
     /**
-     * Очищает видимые сообщения об ошибках валидации полей формы.
+     * Снимает слушатель с динамической кнопки перезагрузки формы (если она смонтирована).
+     *
+     * @returns {void}
+     */
+    function detachReloadButton() {
+        if (reloadBtnEl && onReloadClickHandler) {
+            reloadBtnEl.removeEventListener('click', onReloadClickHandler);
+        }
+        reloadBtnEl = null;
+        onReloadClickHandler = null;
+    }
+
+    /**
+     * Очищает блок общего статуса формы и снимает обработчик кнопки перезагрузки.
+     *
+     * @returns {void}
+     */
+    function clearStatusMessage() {
+        detachReloadButton();
+        if (statusMessageEl) {
+            clearElement(statusMessageEl);
+            statusMessageEl.className = 'form-status-message';
+        }
+    }
+
+    /**
+     * Отображает текстовое уведомление в блоке #form-status-message строго через textContent.
+     *
+     * @param {string} statusClass - Модификатор CSS-класса статуса (например, 'form-status-error').
+     * @param {string} message - Текст уведомления.
+     * @returns {void}
+     */
+    function showStatusMessage(statusClass, message) {
+        if (!statusMessageEl) {
+            return;
+        }
+        detachReloadButton();
+        clearElement(statusMessageEl);
+        statusMessageEl.className = `form-status-message ${statusClass} is-visible`;
+        statusMessageEl.textContent = message;
+    }
+
+    /**
+     * Отображает уведомление об успешной отправке заявки со ссылкой на личный кабинет /submissions.
+     *
+     * @param {number | string} submissionId - Идентификатор созданной заявки.
+     * @returns {void}
+     */
+    function showSubmissionSuccessMessage(submissionId) {
+        if (!statusMessageEl || !docRef) {
+            return;
+        }
+
+        detachReloadButton();
+        clearElement(statusMessageEl);
+        statusMessageEl.className = 'form-status-message form-status-success is-visible';
+
+        const displayId = submissionId !== undefined && submissionId !== null ? submissionId : '—';
+        statusMessageEl.appendChild(
+            docRef.createTextNode(`Заявка №${displayId} отправлена на модерацию. `)
+        );
+
+        const linkEl = docRef.createElement('a');
+        linkEl.href = '/submissions';
+        linkEl.setAttribute('href', '/submissions');
+        linkEl.setAttribute('data-link', '');
+        linkEl.textContent = 'Перейти к моим заявкам';
+        statusMessageEl.appendChild(linkEl);
+    }
+
+    /**
+     * Очищает видимые сообщения об ошибках валидации полей и общий статус формы.
+     *
+     * @returns {void}
      */
     function clearFieldErrors() {
         if (!formEl) {
@@ -254,17 +541,15 @@ export function renderCreateEvent() {
             delete node.dataset.errorField;
         });
 
-        if (statusMessageEl) {
-            statusMessageEl.textContent = '';
-            statusMessageEl.className = 'form-status-message';
-        }
+        clearStatusMessage();
     }
 
     /**
      * Отображает ошибку валидации под конкретным полем ввода.
      *
-     * @param {string} fieldId Идентификатор контейнера ошибки.
-     * @param {string} message Текст сообщения об ошибке.
+     * @param {string} fieldId - Идентификатор контейнера ошибки.
+     * @param {string} message - Текст сообщения об ошибке.
+     * @returns {void}
      */
     function showFieldError(fieldId, message) {
         if (!formEl) {
@@ -280,9 +565,9 @@ export function renderCreateEvent() {
     /**
      * Отображает ошибку валидации конкретной строки медиа-вложения.
      *
-     * @param {number} index Индекс строки медиа-вложения.
-     * @param {string|null} subField Название подполя ('url', 'title', 'media_type', 'provider') или null.
-     * @param {string} message Текст сообщения об ошибке.
+     * @param {number} index - Индекс строки медиа-вложения.
+     * @param {string | null} subField - Название подполя ('url', 'title', 'media_type', 'provider') или null.
+     * @param {string} message - Текст сообщения об ошибке.
      * @returns {boolean} True, если ошибка успешно отображена в строке.
      */
     function showMediaRowError(index, subField, message) {
@@ -302,22 +587,27 @@ export function renderCreateEvent() {
 
     /**
      * Обновляет индикатор количества прикрепленных медиа-материалов.
+     *
+     * @returns {void}
      */
     function updateMediaCounter() {
         if (mediaCounterEl) {
             mediaCounterEl.textContent = `${mediaItems.length} / ${MAX_MEDIA_ITEMS}`;
         }
         if (addMediaBtnEl) {
-            addMediaBtnEl.disabled = mediaItems.length >= MAX_MEDIA_ITEMS;
+            addMediaBtnEl.disabled = !isEditReady || mediaItems.length >= MAX_MEDIA_ITEMS;
         }
     }
 
     /**
-     * Создает и монтирует строку медиа-вложения в DOM-дерево.
+     * Создает и монтирует строку медиа-вложения в DOM-дерево с опциональным
+     * предзаполнением значений в режиме правки события.
      *
-     * @param {Document} doc Контекст документа.
+     * @param {Document} doc - Контекст документа.
+     * @param {Record<string, unknown> | null} [initialItem=null] - Исходный элемент медиа.
+     * @returns {void}
      */
-    function addMediaRow(doc) {
+    function addMediaRow(doc, initialItem = null) {
         if (mediaItems.length >= MAX_MEDIA_ITEMS || !mediaListEl) {
             return;
         }
@@ -423,6 +713,18 @@ export function renderCreateEvent() {
             }
         };
 
+        // Предзаполнение полей строки в режиме правки события
+        if (initialItem && typeof initialItem === 'object') {
+            if (
+                typeof initialItem.media_type === 'string' &&
+                ALLOWED_MEDIA_TYPES.includes(initialItem.media_type)
+            ) {
+                typeSelect.value = initialItem.media_type;
+            }
+            urlInput.value = typeof initialItem.url === 'string' ? initialItem.url : '';
+            titleInput.value = typeof initialItem.title === 'string' ? initialItem.title : '';
+        }
+
         urlInput.addEventListener('input', updateHint);
         typeSelect.addEventListener('change', updateHint);
 
@@ -439,20 +741,351 @@ export function renderCreateEvent() {
 
         mediaItems.push(mediaItemRecord);
         mediaListEl.appendChild(rowContainer);
+
+        if (initialItem) {
+            updateHint();
+        }
         updateMediaCounter();
     }
 
     /**
-     * Монтирует обработчики событий, инициализирует редактор Markdown и элементы формы.
+     * Блокирует или разблокирует элементы управления формы (например, во время
+     * загрузки события или при недоступности целевой записи в режиме правки).
      *
-     * @param {HTMLElement} container Родительский DOM-контейнер страницы.
+     * @param {boolean} disabled - Флаг блокировки формы.
+     * @returns {void}
      */
-    function mount(container) {
-        if (!container) {
+    function setEditControlsDisabled(disabled) {
+        if (!formEl) {
+            return;
+        }
+        const fields = formEl.querySelectorAll('input, select, textarea');
+        fields.forEach((field) => {
+            field.disabled = disabled;
+        });
+
+        if (submitBtnEl) {
+            submitBtnEl.disabled = disabled;
+        }
+        if (addMediaBtnEl) {
+            addMediaBtnEl.disabled = disabled || mediaItems.length >= MAX_MEDIA_ITEMS;
+        }
+    }
+
+    /**
+     * Единая функция обработки ошибок HTTP-ответов (401, 403, 404, 409, 422)
+     * и сетевых сбоев при загрузке события или отправке заявки.
+     *
+     * @param {unknown} err - Перехваченный объект исключения.
+     * @param {number[]} [payloadRowIndexes=[]] - Карта соответствия индексов media_payload строкам DOM.
+     * @returns {void}
+     */
+    function handleApiError(err, payloadRowIndexes = []) {
+        const isApi = err instanceof ApiError;
+        const status = isApi ? err.status : null;
+        const detail = isApi ? err.detail : null;
+
+        if (status === 401) {
+            const nextPath = encodeURIComponent(getCurrentRelativePath());
+            navigate(`/login?next=${nextPath}`, { replace: true });
             return;
         }
 
+        if (status === 403) {
+            showStatusMessage(
+                'form-status-warning',
+                'Недостаточно прав для выполнения этого действия.'
+            );
+            return;
+        }
+
+        if (status === 404) {
+            showStatusMessage('form-status-error', 'Событие не найдено или не опубликовано');
+            return;
+        }
+
+        if (status === 409) {
+            if (!statusMessageEl || !docRef) {
+                return;
+            }
+            detachReloadButton();
+            clearElement(statusMessageEl);
+            statusMessageEl.className = 'form-status-message form-status-warning is-visible';
+
+            const conflictMessage =
+                err.message || 'Данные события были изменены другим пользователем.';
+            statusMessageEl.appendChild(
+                docRef.createTextNode(isEditMode ? `${conflictMessage} ` : conflictMessage)
+            );
+
+            if (isEditMode) {
+                const btn = docRef.createElement('button');
+                btn.type = 'button';
+                btn.id = 'reload-event-form-btn';
+                btn.className = 'btn btn-secondary';
+                btn.textContent = 'Перезагрузить форму';
+
+                onReloadClickHandler = () => {
+                    void loadEventForEdit();
+                };
+                reloadBtnEl = btn;
+                btn.addEventListener('click', onReloadClickHandler);
+                statusMessageEl.appendChild(btn);
+            }
+            return;
+        }
+
+        if (status === 422 && Array.isArray(detail)) {
+            // Разбор Pydantic-ошибок валидации по полному структурному пути loc
+            const unmappedErrors = [];
+            detail.forEach((issue) => {
+                const rawLoc = Array.isArray(issue.loc) ? issue.loc : [];
+                const msg = issue.msg || 'Некорректное значение';
+                const fullLocPath = rawLoc.map((part) => String(part)).join('.');
+
+                // Отсечение ведущего сегмента 'body'
+                const pathAfterBody =
+                    rawLoc.length > 0 && rawLoc[0] === 'body' ? rawLoc.slice(1) : rawLoc.slice();
+                const topField = pathAfterBody.length > 0 ? String(pathAfterBody[0]) : '';
+
+                if (topField === 'media_payload') {
+                    // Фильтрация служебного сегмента 'root' в моделях RootModel
+                    const mediaPath = pathAfterBody.slice(1).filter((seg) => seg !== 'root');
+
+                    if (mediaPath.length > 0 && /^\d+$/.test(String(mediaPath[0]))) {
+                        const payloadIndex = parseInt(String(mediaPath[0]), 10);
+                        const targetRowIndex =
+                            payloadRowIndexes && payloadRowIndexes[payloadIndex] !== undefined
+                                ? payloadRowIndexes[payloadIndex]
+                                : payloadIndex;
+                        const rawSubField = mediaPath.length > 1 ? String(mediaPath[1]) : null;
+                        const subField =
+                            rawSubField &&
+                            ['url', 'title', 'media_type', 'provider'].includes(rawSubField)
+                                ? rawSubField
+                                : null;
+
+                        const shownInRow = showMediaRowError(targetRowIndex, subField, msg);
+                        if (!shownInRow) {
+                            showFieldError('event-media-error', msg);
+                        }
+                    } else {
+                        // Ошибка всей коллекции media_payload
+                        showFieldError('event-media-error', msg);
+                    }
+                } else if (pathAfterBody.length === 1) {
+                    // Сопоставление корневых полей строго при единичной длине пути
+                    if (topField === 'title') {
+                        showFieldError('event-title-error', msg);
+                    } else if (topField === 'start_date') {
+                        showFieldError('event-start-date-error', msg);
+                    } else if (topField === 'end_date') {
+                        showFieldError('event-end-date-error', msg);
+                    } else if (topField === 'category') {
+                        showFieldError('event-category-error', msg);
+                    } else if (topField === 'rank') {
+                        showFieldError('event-rank-error', msg);
+                    } else if (topField === 'description') {
+                        showFieldError('event-description-error', msg);
+                    } else {
+                        unmappedErrors.push(`${fullLocPath ? fullLocPath + ': ' : ''}${msg}`);
+                    }
+                } else {
+                    unmappedErrors.push(`${fullLocPath ? fullLocPath + ': ' : ''}${msg}`);
+                }
+            });
+
+            if (unmappedErrors.length > 0) {
+                showStatusMessage('form-status-error', unmappedErrors.join('; '));
+            }
+            return;
+        }
+
+        showStatusMessage(
+            'form-status-error',
+            err?.message || 'Не удалось выполнить запрос. Проверьте соединение с сервером.'
+        );
+    }
+
+    /**
+     * Загружает опубликованное событие по идентификатору eventId в режиме правки,
+     * заполняет все поля формы и фиксирует эталонный снимок и исходную строку updated_at.
+     *
+     * @returns {Promise<void>}
+     */
+    async function loadEventForEdit() {
+        if (isUnmounted || !formEl || !docRef || eventId === null) {
+            return;
+        }
+
+        if (loadController !== null) {
+            loadController.abort();
+        }
+
+        const controller = new AbortController();
+        loadController = controller;
+
+        isEditReady = false;
+        baseUpdatedAt = null;
+        initialSnapshot = null;
+
+        clearFieldErrors();
+        setEditControlsDisabled(true);
+        showStatusMessage('form-status-info', 'Загрузка данных события...');
+
+        try {
+            const eventData = await fetchEventById(eventId, controller.signal);
+
+            if (isUnmounted || controller.signal.aborted) {
+                return;
+            }
+
+            // Сохранение точной исходной строки updated_at с микросекундами без преобразования в Date
+            baseUpdatedAt = typeof eventData.updated_at === 'string' ? eventData.updated_at : null;
+
+            const titleInput = formEl.querySelector('#event-title');
+            const startDateInput = formEl.querySelector('#event-start-date');
+            const endDateInput = formEl.querySelector('#event-end-date');
+            const categorySelect = formEl.querySelector('#event-category');
+            const rankSelect = formEl.querySelector('#event-rank');
+
+            if (titleInput) {
+                titleInput.value = eventData.title || '';
+            }
+            if (startDateInput) {
+                startDateInput.value = formatDateTimeInput(eventData.start_date);
+            }
+            if (endDateInput) {
+                endDateInput.value =
+                    eventData.end_date !== null && eventData.end_date !== undefined
+                        ? formatDateTimeInput(eventData.end_date)
+                        : '';
+            }
+            if (categorySelect) {
+                categorySelect.value = eventData.category || '';
+            }
+            if (rankSelect) {
+                rankSelect.value = eventData.rank || 'year';
+            }
+            if (markdownEditor) {
+                markdownEditor.setValue(eventData.description || '');
+            }
+
+            clearElement(mediaListEl);
+            mediaItems.length = 0;
+
+            if (Array.isArray(eventData.media_payload)) {
+                const limit = Math.min(eventData.media_payload.length, MAX_MEDIA_ITEMS);
+                for (let i = 0; i < limit; i++) {
+                    addMediaRow(docRef, eventData.media_payload[i]);
+                }
+            }
+
+            initialSnapshot = {
+                title: (eventData.title || '').trim(),
+                start_date: eventData.start_date,
+                end_date: eventData.end_date ?? null,
+                category: eventData.category || '',
+                rank: eventData.rank || 'year',
+                description:
+                    typeof eventData.description === 'string' &&
+                    eventData.description.trim().length > 0
+                        ? eventData.description.trim()
+                        : null,
+                media_payload:
+                    Array.isArray(eventData.media_payload) && eventData.media_payload.length > 0
+                        ? eventData.media_payload
+                        : null,
+            };
+
+            isEditReady = true;
+            setEditControlsDisabled(false);
+            updateMediaCounter();
+            clearStatusMessage();
+        } catch (err) {
+            if (
+                isUnmounted ||
+                controller.signal.aborted ||
+                (err && err.name === 'AbortError')
+            ) {
+                return;
+            }
+
+            isEditReady = false;
+            setEditControlsDisabled(true);
+            handleApiError(err, []);
+        } finally {
+            if (loadController === controller) {
+                loadController = null;
+            }
+        }
+    }
+
+    /**
+     * Идемпотентно освобождает ресурсы, отменяет активную загрузку события,
+     * уничтожает редактор Markdown и снимает все слушатели DOM.
+     *
+     * @returns {void}
+     */
+    function unmount() {
+        if (isUnmounted) {
+            return;
+        }
+
+        isUnmounted = true;
+
+        if (loadController !== null) {
+            loadController.abort();
+            loadController = null;
+        }
+
+        detachReloadButton();
+
+        if (markdownEditor) {
+            markdownEditor.destroy();
+            markdownEditor = null;
+        }
+
+        if (formEl && onSubmitHandler) {
+            formEl.removeEventListener('submit', onSubmitHandler);
+            onSubmitHandler = null;
+        }
+
+        if (addMediaBtnEl && onAddMediaHandler) {
+            addMediaBtnEl.removeEventListener('click', onAddMediaHandler);
+            onAddMediaHandler = null;
+        }
+
+        if (mediaListEl) {
+            clearElement(mediaListEl);
+        }
+        mediaItems.length = 0;
+
+        initialSnapshot = null;
+        baseUpdatedAt = null;
+        docRef = null;
+        formEl = null;
+        submitBtnEl = null;
+        addMediaBtnEl = null;
+        mediaListEl = null;
+        mediaCounterEl = null;
+        statusMessageEl = null;
+    }
+
+    /**
+     * Монтирует обработчики событий, наполняет категории, инициализирует редактор Markdown
+     * и в режиме правки запускает асинхронную загрузку исходного события.
+     *
+     * @param {HTMLElement} container - Родительский DOM-контейнер страницы.
+     * @returns {() => void} Функция очистки ресурсов представления.
+     */
+    function mount(container) {
+        if (!container || isUnmounted) {
+            return unmount;
+        }
+
         const doc = container.ownerDocument || globalThis.document;
+        docRef = doc;
 
         formEl = container.querySelector('#create-event-form');
         submitBtnEl = container.querySelector('#submit-event-btn');
@@ -497,6 +1130,9 @@ export function renderCreateEvent() {
         }
 
         onAddMediaHandler = () => {
+            if (!isEditReady) {
+                return;
+            }
             addMediaRow(doc);
         };
         if (addMediaBtnEl) {
@@ -505,6 +1141,16 @@ export function renderCreateEvent() {
 
         onSubmitHandler = async (e) => {
             e.preventDefault();
+
+            if (isSubmitting || isUnmounted) {
+                return;
+            }
+
+            if (isEditMode && (!isEditReady || !initialSnapshot || !baseUpdatedAt)) {
+                showStatusMessage('form-status-error', 'Событие не найдено или не опубликовано');
+                return;
+            }
+
             clearFieldErrors();
 
             const titleInput = formEl.querySelector('#event-title');
@@ -613,7 +1259,7 @@ export function renderCreateEvent() {
                         media_type: mType,
                         url: u,
                         title: t.length > 0 ? t : null,
-                        provider: (mType === 'image' || mType === 'link') ? null : resolved.provider,
+                        provider: mType === 'image' || mType === 'link' ? null : resolved.provider,
                     });
                     payloadRowIndexes.push(i);
                 }
@@ -623,7 +1269,7 @@ export function renderCreateEvent() {
                 return;
             }
 
-            const payload = {
+            const currentValues = {
                 title: titleVal,
                 start_date: parsedStart.timestamp,
                 end_date: parsedEnd.timestamp,
@@ -633,127 +1279,59 @@ export function renderCreateEvent() {
                 media_payload: parsedMedia.length > 0 ? parsedMedia : null,
             };
 
+            // В режиме правки отправляем только дельту изменений и точную строку base_updated_at
+            let requestPayload = currentValues;
+            if (isEditMode) {
+                const diff = buildEditDiffPayload(initialSnapshot, currentValues);
+                if (Object.keys(diff).length === 0) {
+                    showStatusMessage('form-status-warning', 'Изменений нет');
+                    return;
+                }
+                requestPayload = {
+                    ...diff,
+                    base_updated_at: baseUpdatedAt,
+                };
+            }
+
+            isSubmitting = true;
             if (submitBtnEl) {
                 submitBtnEl.disabled = true;
                 submitBtnEl.textContent = 'Отправка...';
             }
 
             try {
-                const createdEvent = await createEvent(payload);
+                const createdSubmission = isEditMode
+                    ? await proposeEventEdit(eventId, requestPayload)
+                    : await createSubmission(requestPayload);
 
-                if (statusMessageEl) {
-                    statusMessageEl.className = 'form-status-message form-status-success is-visible';
-                    const eventId = createdEvent?.id || createdEvent?.event_id || '—';
-                    statusMessageEl.textContent = `Событие успешно создано и отправлено на модерацию (ID: ${eventId})`;
+                if (isUnmounted) {
+                    return;
                 }
 
-                // Сброс формы и очистка редактора
-                formEl.reset();
-                if (markdownEditor) {
-                    markdownEditor.setValue('');
-                }
+                const submissionId =
+                    createdSubmission?.id ?? createdSubmission?.submission_id ?? '—';
+                showSubmissionSuccessMessage(submissionId);
 
-                if (mediaListEl) {
-                    mediaListEl.textContent = '';
+                if (!isEditMode) {
+                    // Сброс формы после успешной подачи заявки на новое событие
+                    formEl.reset();
+                    if (markdownEditor) {
+                        markdownEditor.setValue('');
+                    }
+                    clearElement(mediaListEl);
+                    mediaItems.length = 0;
+                    updateMediaCounter();
                 }
-                mediaItems.length = 0;
-                updateMediaCounter();
             } catch (err) {
-                const isApi = err instanceof ApiError;
-                const status = isApi ? err.status : null;
-                const detail = isApi ? err.detail : null;
-
-                if (status === 401 || status === 403) {
-                    if (statusMessageEl) {
-                        statusMessageEl.className =
-                            'form-status-message form-status-warning is-visible';
-                        statusMessageEl.textContent =
-                            'Для публикации требуются права доступа. Модуль авторизации будет подключен на следующем этапе.';
-                    }
-                } else if (status === 422 && Array.isArray(detail)) {
-                    // Разбор Pydantic-ошибок валидации по полному структурному пути loc
-                    const unmappedErrors = [];
-                    detail.forEach((issue) => {
-                        const rawLoc = Array.isArray(issue.loc) ? issue.loc : [];
-                        const msg = issue.msg || 'Некорректное значение';
-                        const fullLocPath = rawLoc.map((part) => String(part)).join('.');
-
-                        // Отсечение ведущего сегмента 'body'
-                        const pathAfterBody =
-                            rawLoc.length > 0 && rawLoc[0] === 'body'
-                                ? rawLoc.slice(1)
-                                : rawLoc.slice();
-                        const topField = pathAfterBody.length > 0 ? String(pathAfterBody[0]) : '';
-
-                        if (topField === 'media_payload') {
-                            // Фильтрация служебного сегмента 'root' в моделях RootModel
-                            const mediaPath = pathAfterBody
-                                .slice(1)
-                                .filter((seg) => seg !== 'root');
-
-                            if (mediaPath.length > 0 && /^\d+$/.test(String(mediaPath[0]))) {
-                                const payloadIndex = parseInt(String(mediaPath[0]), 10);
-                                const targetRowIndex =
-                                    payloadRowIndexes && payloadRowIndexes[payloadIndex] !== undefined
-                                        ? payloadRowIndexes[payloadIndex]
-                                        : payloadIndex;
-                                const rawSubField =
-                                    mediaPath.length > 1 ? String(mediaPath[1]) : null;
-                                const subField =
-                                    rawSubField &&
-                                    ['url', 'title', 'media_type', 'provider'].includes(rawSubField)
-                                        ? rawSubField
-                                        : null;
-
-                                const shownInRow = showMediaRowError(targetRowIndex, subField, msg);
-                                if (!shownInRow) {
-                                    showFieldError('event-media-error', msg);
-                                }
-                            } else {
-                                // Ошибка всей коллекции media_payload
-                                showFieldError('event-media-error', msg);
-                            }
-                        } else if (pathAfterBody.length === 1) {
-                            // Сопоставление корневых полей строго при единичной длине пути
-                            if (topField === 'title') {
-                                showFieldError('event-title-error', msg);
-                            } else if (topField === 'start_date') {
-                                showFieldError('event-start-date-error', msg);
-                            } else if (topField === 'end_date') {
-                                showFieldError('event-end-date-error', msg);
-                            } else if (topField === 'category') {
-                                showFieldError('event-category-error', msg);
-                            } else if (topField === 'rank') {
-                                showFieldError('event-rank-error', msg);
-                            } else if (topField === 'description') {
-                                showFieldError('event-description-error', msg);
-                            } else {
-                                unmappedErrors.push(
-                                    `${fullLocPath ? fullLocPath + ': ' : ''}${msg}`
-                                );
-                            }
-                        } else {
-                            unmappedErrors.push(
-                                `${fullLocPath ? fullLocPath + ': ' : ''}${msg}`
-                            );
-                        }
-                    });
-
-                    if (unmappedErrors.length > 0 && statusMessageEl) {
-                        statusMessageEl.className = 'form-status-message form-status-error is-visible';
-                        statusMessageEl.textContent = unmappedErrors.join('; ');
-                    }
-                } else {
-                    if (statusMessageEl) {
-                        statusMessageEl.className = 'form-status-message form-status-error is-visible';
-                        statusMessageEl.textContent =
-                            err?.message || 'Не удалось сохранить событие. Проверьте соединение с сервером.';
-                    }
+                if (isUnmounted) {
+                    return;
                 }
+                handleApiError(err, payloadRowIndexes);
             } finally {
-                if (submitBtnEl) {
-                    submitBtnEl.disabled = false;
-                    submitBtnEl.textContent = 'Опубликовать событие';
+                isSubmitting = false;
+                if (!isUnmounted && submitBtnEl) {
+                    submitBtnEl.disabled = isEditMode && !isEditReady;
+                    submitBtnEl.textContent = defaultSubmitText;
                 }
             }
         };
@@ -761,38 +1339,23 @@ export function renderCreateEvent() {
         if (formEl) {
             formEl.addEventListener('submit', onSubmitHandler);
         }
-    }
 
-    /**
-     * Освобождает ресурсы, останавливает редактор и снимает обработчики событий.
-     */
-    function unmount() {
-        if (markdownEditor) {
-            markdownEditor.destroy();
-            markdownEditor = null;
+        // Инициализация режима правки события после готовности всех элементов формы
+        if (isEditMode) {
+            const searchStr =
+                typeof window !== 'undefined' && window.location ? window.location.search : '';
+            eventId = parsePositiveIntId(searchStr);
+
+            if (eventId === null) {
+                isEditReady = false;
+                setEditControlsDisabled(true);
+                showStatusMessage('form-status-error', 'Событие не найдено или не опубликовано');
+            } else {
+                void loadEventForEdit();
+            }
         }
 
-        if (formEl && onSubmitHandler) {
-            formEl.removeEventListener('submit', onSubmitHandler);
-            onSubmitHandler = null;
-        }
-
-        if (addMediaBtnEl && onAddMediaHandler) {
-            addMediaBtnEl.removeEventListener('click', onAddMediaHandler);
-            onAddMediaHandler = null;
-        }
-
-        if (mediaListEl) {
-            mediaListEl.textContent = '';
-        }
-        mediaItems.length = 0;
-
-        formEl = null;
-        submitBtnEl = null;
-        addMediaBtnEl = null;
-        mediaListEl = null;
-        mediaCounterEl = null;
-        statusMessageEl = null;
+        return unmount;
     }
 
     return {
@@ -800,4 +1363,30 @@ export function renderCreateEvent() {
         mount,
         unmount,
     };
+}
+
+/**
+ * Создает экземпляр экрана подачи заявки на добавление нового исторического события.
+ *
+ * @returns {{
+ *   html: string,
+ *   mount: (container: HTMLElement) => (() => void),
+ *   unmount: () => void
+ * }} Контракт жизненного цикла представления.
+ */
+export function renderCreateEvent() {
+    return createEventFormView({ mode: 'create' });
+}
+
+/**
+ * Создает экземпляр экрана предложения правки существующего опубликованного события.
+ *
+ * @returns {{
+ *   html: string,
+ *   mount: (container: HTMLElement) => (() => void),
+ *   unmount: () => void
+ * }} Контракт жизненного цикла представления.
+ */
+export function renderEditEvent() {
+    return createEventFormView({ mode: 'edit' });
 }

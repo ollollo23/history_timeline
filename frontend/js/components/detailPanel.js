@@ -2,7 +2,8 @@
  * Модуль компонента боковой панели детализации исторического события (Detail Panel).
  * Управляет безопасным рендерингом форматированного описания Markdown,
  * отображением медиа-материалов с отложенной загрузкой плееров, метаданных события,
- * первоисточника, иерархических потомков и диагностических состояний.
+ * первоисточника, иерархических потомков, диагностических состояний и опционального
+ * действия предложения правки события.
  * Полностью исключает использование innerHTML, outerHTML и insertAdjacentHTML.
  */
 
@@ -18,6 +19,15 @@ import { createMediaEmbed } from './mediaEmbed.js';
 /**
  * Фабрика создания компонента боковой панели детализации события.
  *
+ * Поддерживает три варианта вызова:
+ * 1. createDetailPanel(container, onClose, onSelectChild)
+ * 2. createDetailPanel(container, options)
+ * 3. createDetailPanel(options)
+ *
+ * В объекте настроек поддерживаются колбэки onClose (onRequestClose/requestClose),
+ * onSelectChild (onSelectEvent) и предикат canProposeEdit ((event?: Object) => boolean,
+ * по умолчанию возвращает false), управляющий отображением ссылки «Предложить правку».
+ *
  * @param {HTMLElement|Object} containerOrOptions Родительский DOM-контейнер или объект настроек.
  * @param {Function|Object} [onCloseOrOptions] Колбэк закрытия либо объект настроек.
  * @param {Function} [onSelectChildArg] Колбэк выбора дочернего события.
@@ -32,9 +42,12 @@ import { createMediaEmbed } from './mediaEmbed.js';
  * }} Публичный интерфейс управления боковой панелью.
  */
 export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelectChildArg) {
+    const defaultCanProposeEdit = () => false;
+
     let containerElement = null;
     let onClose = null;
     let onSelectChild = null;
+    let canProposeEdit = defaultCanProposeEdit;
 
     if (
         containerOrOptions &&
@@ -61,6 +74,9 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
                     : typeof onCloseOrOptions.onSelectEvent === 'function'
                       ? onCloseOrOptions.onSelectEvent
                       : null;
+            if (typeof onCloseOrOptions.canProposeEdit === 'function') {
+                canProposeEdit = onCloseOrOptions.canProposeEdit;
+            }
         }
     } else if (typeof containerOrOptions === 'object' && containerOrOptions !== null) {
         containerElement = containerOrOptions.container || null;
@@ -78,6 +94,9 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
                 : typeof containerOrOptions.onSelectEvent === 'function'
                   ? containerOrOptions.onSelectEvent
                   : null;
+        if (typeof containerOrOptions.canProposeEdit === 'function') {
+            canProposeEdit = containerOrOptions.canProposeEdit;
+        }
     }
 
     const doc =
@@ -194,6 +213,11 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
     childrenEmptyElement.style.display = 'none';
     childrenSection.appendChild(childrenEmptyElement);
 
+    // Контейнер пользовательских действий карточки события (ссылка предложения правки)
+    const actionsElement = doc.createElement('div');
+    actionsElement.className = 'timeline-detail-actions';
+    actionsElement.style.display = 'none';
+
     // Монтирование блоков в contentElement в строгом регламентированном порядке
     contentElement.appendChild(datesElement);
     contentElement.appendChild(metaElement);
@@ -201,11 +225,56 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
     contentElement.appendChild(sourceElement);
     contentElement.appendChild(mediaSection);
     contentElement.appendChild(childrenSection);
+    contentElement.appendChild(actionsElement);
 
     panelElement.appendChild(contentElement);
 
     if (containerElement && typeof containerElement.appendChild === 'function') {
         containerElement.appendChild(panelElement);
+    }
+
+    /**
+     * Проверяет, является ли переданный идентификатор события валидным
+     * положительным целым числом.
+     *
+     * @param {unknown} rawId Значение поля event.id.
+     * @returns {boolean} True, если идентификатор допустим для формирования URL правки.
+     */
+    function isValidEventId(rawId) {
+        if (typeof rawId === 'number') {
+            return Number.isInteger(rawId) && Number.isSafeInteger(rawId) && rawId > 0;
+        }
+        if (typeof rawId === 'string') {
+            return /^[1-9]\d*$/.test(rawId) && Number.isSafeInteger(Number(rawId));
+        }
+        return false;
+    }
+
+    /**
+     * Безопасно проверяет право отображения ссылки предложения правки для события.
+     * Изолирует возможные исключения внешнего предиката canProposeEdit.
+     *
+     * @param {Object} event Доменный объект исторического события.
+     * @returns {boolean} True, если ссылку «Предложить правку» необходимо смонтировать в DOM.
+     */
+    function canShowProposeEdit(event) {
+        if (!event || !isValidEventId(event.id) || typeof canProposeEdit !== 'function') {
+            return false;
+        }
+
+        try {
+            return Boolean(canProposeEdit(event));
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Очищает контейнер пользовательских действий и скрывает его из отображения.
+     */
+    function clearProposeEditAction() {
+        actionsElement.textContent = '';
+        actionsElement.style.display = 'none';
     }
 
     /**
@@ -249,6 +318,7 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
      */
     function hide() {
         cleanupMediaEmbeds();
+        clearProposeEditAction();
         panelElement.classList.add('hidden');
         panelElement.style.display = 'none';
         titleElement.textContent = '';
@@ -274,6 +344,7 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
      */
     function showLoading() {
         cleanupMediaEmbeds();
+        clearProposeEditAction();
         panelElement.classList.remove('hidden');
         panelElement.style.display = 'block';
         contentElement.style.display = 'none';
@@ -288,6 +359,7 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
      */
     function showError(error) {
         cleanupMediaEmbeds();
+        clearProposeEditAction();
         panelElement.classList.remove('hidden');
         panelElement.style.display = 'block';
         contentElement.style.display = 'none';
@@ -296,7 +368,8 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
     }
 
     /**
-     * Отображает данные исторического события, дочерние записи и медиа-вложения.
+     * Отображает данные исторического события, дочерние записи, медиа-вложения
+     * и ссылку предложения правки при наличии соответствующего разрешения.
      *
      * @param {Object} event Доменный объект события.
      * @param {Array<Object>} [children=[]] Список дочерних событий.
@@ -314,8 +387,9 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
             return;
         }
 
-        // 1. Очистка ресурсов медиа от предыдущего отображения
+        // 1. Очистка ресурсов медиа и действий от предыдущего отображения
         cleanupMediaEmbeds();
+        clearProposeEditAction();
 
         // 2. Переключение видимости: отображение контента и скрытие блока статуса
         panelElement.classList.remove('hidden');
@@ -501,6 +575,21 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
             childrenErrorElement.style.display = 'none';
             childrenErrorElement.textContent = '';
         }
+
+        // 10. Монтирование ссылки «Предложить правку» строго при разрешении предиката canProposeEdit
+        if (canShowProposeEdit(event)) {
+            const proposeEditLink = doc.createElement('a');
+            proposeEditLink.className = 'timeline-detail-propose-edit';
+            proposeEditLink.setAttribute('data-link', '');
+
+            const editHref = `/events/edit?id=${encodeURIComponent(String(event.id))}`;
+            proposeEditLink.setAttribute('href', editHref);
+            proposeEditLink.href = editHref;
+            proposeEditLink.textContent = 'Предложить правку';
+
+            actionsElement.appendChild(proposeEditLink);
+            actionsElement.style.display = 'block';
+        }
     }
 
     // Слушатель нажатия кнопки закрытия панели
@@ -515,10 +604,12 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
     doc.addEventListener('keydown', handleKeyDown);
 
     /**
-     * Полная утилизация компонента: очистка плееров, снятие слушателей и удаление из DOM.
+     * Полная утилизация компонента: очистка плееров, сброс действий и ссылок,
+     * снятие слушателей и удаление панели из DOM.
      */
     function destroy() {
         cleanupMediaEmbeds();
+        clearProposeEditAction();
         closeBtn.removeEventListener('click', requestClose);
         doc.removeEventListener('keydown', handleKeyDown);
 
@@ -528,6 +619,7 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
 
         onClose = null;
         onSelectChild = null;
+        canProposeEdit = defaultCanProposeEdit;
     }
 
     return {
