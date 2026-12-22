@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 
 from app.core.enums import (
     CalendarSystem,
+    EventCountry,
     EventRank,
     SubmissionOperation,
     SubmissionStatus,
@@ -24,8 +25,9 @@ class SubmissionCreate(EventCreate):
     Схема валидации входящих данных при создании заявки на новое историческое событие.
 
     Полностью наследует поля, запрет лишних атрибутов (extra="forbid") и валидаторы
-    схемы EventCreate, включая проверку хронологических границ, рангов детализации
-    и строгую канонизацию массива медиа-вложений MediaPayload.
+    схемы EventCreate, включая проверку хронологических границ, рангов детализации,
+    канонизацию списка кодов стран country_codes (по умолчанию ['RU']) и строгую
+    канонизацию массива медиа-вложений MediaPayload.
     """
 
 
@@ -34,7 +36,8 @@ class EventEditProposal(EventUpdate):
     Схема валидации предложения по редактированию опубликованного исторического события.
 
     Наследует опциональные поля, запрет лишних атрибутов (extra="forbid") и проверки
-    схемы EventUpdate, дополняя их обязательной меткой версии base_updated_at
+    схемы EventUpdate (включая канонизацию списка стран country_codes и запрет явного null
+    для обязательных колонок), дополняя их обязательной меткой версии base_updated_at
     с часовым поясом для оптимистической блокировки и требованием наличия хотя бы
     одного изменяемого поля.
     """
@@ -111,6 +114,10 @@ class SubmissionResponse(BaseModel):
     category: str = Field(
         ...,
         description="Предлагаемая тематическая категория события",
+    )
+    country_codes: list[EventCountry] = Field(
+        ...,
+        description="Предлагаемый список кодов стран события по ISO 3166-1 alpha-2 или XA",
     )
     rank: EventRank = Field(
         ...,

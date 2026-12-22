@@ -18,6 +18,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.api.deps import get_current_principal
 from app.core.config.config import settings
+from app.core.constants import DEFAULT_COUNTRY_CODE
 from app.core.database.database import get_db
 from app.core.enums import (
     CalendarSystem,
@@ -146,6 +147,7 @@ async def test_post_events_within_limit_validates_and_creates_201(
             start_date=-62000000000,
             end_date=None,
             category=EventCategory.CULTURE.value,
+            country_codes=[DEFAULT_COUNTRY_CODE],
             rank=EventRank.CENTURY.value,
             parent_id=None,
             source="Исторический архив",
@@ -193,6 +195,7 @@ async def test_post_events_within_limit_validates_and_creates_201(
             response_data = valid_response.json()
             assert response_data["id"] == 1
             assert response_data["title"] == "Александрийская библиотека"
+            assert response_data["country_codes"] == [DEFAULT_COUNTRY_CODE]
 
             # 3. Корректный потоковый запрос без Content-Length в пределах лимита возвращает 201
             encoded_valid = json.dumps(valid_payload, ensure_ascii=False).encode("utf-8")

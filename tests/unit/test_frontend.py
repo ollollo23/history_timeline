@@ -12,14 +12,17 @@ from fastapi import status
 from httpx import AsyncClient
 
 from app.core.constants import (
+    ANCIENT_COUNTRY_CODE,
+    DEFAULT_COUNTRY_CODE,
     DISPLAY_NAME_MAX_LENGTH,
     DISPLAY_NAME_MIN_LENGTH,
     EMAIL_MAX_LENGTH,
     EVENT_DESCRIPTION_MAX_LENGTH,
+    MAX_COUNTRY_FILTER_ITEMS,
     PASSWORD_MAX_LENGTH,
     PASSWORD_MIN_LENGTH,
 )
-from app.core.enums import EventCategory, EventRank
+from app.core.enums import EventCategory, EventCountry, EventRank
 
 
 @pytest.mark.unit
@@ -483,5 +486,95 @@ async def test_auth_validation_constants_synchronization(
     client_limit = int(match.group(1))
     assert client_limit == expected_value, (
         f"Значение {constant_name} в constants.js ({client_limit}) "
+        f"не совпадает с серверным ({expected_value})"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/static/js/timeline/countries.js",
+        "/static/js/timeline/countryFilter.js",
+        "/static/js/components/countryPanel.js",
+        "/static/js/components/countryPicker.js",
+    ],
+)
+async def test_serve_country_filter_modules(
+    async_client: AsyncClient,
+    path: str,
+) -> None:
+    """
+    Параметризованная проверка сетевой отдачи четырех новых JavaScript-модулей
+    подсистемы фильтрации и выбора стран.
+    Валидирует статус 200 OK и наличие признака JavaScript в заголовке Content-Type.
+    """
+    response = await async_client.get(path)
+
+    assert response.status_code == status.HTTP_200_OK
+    assert "javascript" in response.headers["content-type"].lower()
+
+
+@pytest.mark.unit
+async def test_country_registry_enum_synchronization(
+    async_client: AsyncClient,
+) -> None:
+    """
+    Проверка кросс-контурного 100%-ного совпадения состава всех 196 кодов стран
+    между серверным перечислением EventCountry и клиентским модулем countries.js.
+    """
+    response = await async_client.get("/static/js/timeline/countries.js")
+    assert response.status_code == status.HTTP_200_OK
+
+    expected_codes = {country.value for country in EventCountry}
+    assert len(expected_codes) == 196
+
+    client_codes = re.findall(r"code\s*:\s*['\"]([A-Z]{2})['\"]", response.text)
+    assert len(client_codes) == len(expected_codes), (
+        f"Количество кодов в countries.js ({len(client_codes)}) "
+        f"не совпадает с EventCountry ({len(expected_codes)})"
+    )
+    assert set(client_codes) == expected_codes, (
+        f"Расхождение кодов стран: "
+        f"только на клиенте={sorted(set(client_codes) - expected_codes)}, "
+        f"только на сервере={sorted(expected_codes - set(client_codes))}"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("constant_name", "expected_value"),
+    [
+        ("DEFAULT_COUNTRY_CODE", DEFAULT_COUNTRY_CODE),
+        ("ANCIENT_COUNTRY_CODE", ANCIENT_COUNTRY_CODE),
+        ("MAX_COUNTRY_FILTER_ITEMS", MAX_COUNTRY_FILTER_ITEMS),
+    ],
+)
+async def test_country_constants_synchronization(
+    async_client: AsyncClient,
+    constant_name: str,
+    expected_value: str | int,
+) -> None:
+    """
+    Параметризованная проверка кросс-контурной синхронизации констант подсистемы стран
+    между клиентским модулем countries.js / constants.js и app/core/constants.py.
+    """
+    if constant_name == "MAX_COUNTRY_FILTER_ITEMS":
+        target_path = "/static/js/timeline/constants.js"
+        pattern = rf"export\s+const\s+{constant_name}\s*=\s*(\d+)"
+    else:
+        target_path = "/static/js/timeline/countries.js"
+        pattern = rf"export\s+const\s+{constant_name}\s*=\s*['\"]([A-Z]{{2}})['\"]"
+
+    response = await async_client.get(target_path)
+    assert response.status_code == status.HTTP_200_OK
+
+    match = re.search(pattern, response.text)
+    assert match is not None, f"Константа {constant_name} не найдена в {target_path}"
+
+    raw_value = match.group(1)
+    client_value: str | int = int(raw_value) if isinstance(expected_value, int) else raw_value
+    assert client_value == expected_value, (
+        f"Значение {constant_name} в {target_path} ({client_value}) "
         f"не совпадает с серверным ({expected_value})"
     )

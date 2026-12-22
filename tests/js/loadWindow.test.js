@@ -151,8 +151,8 @@ describe('loadWindow module', () => {
             const key1 = buildRequestShapeKey(['year', 'century'], []);
             const key2 = buildRequestShapeKey(['century', 'year'], []);
 
-            expect(key1).toBe('ranks:century,year|categories:*');
-            expect(key2).toBe('ranks:century,year|categories:*');
+            expect(key1).toBe('ranks:century,year|categories:*|countries:*');
+            expect(key2).toBe('ranks:century,year|categories:*|countries:*');
         });
 
         it('приводит категории к нижнему регистру, очищает пробелы и сортирует', () => {
@@ -161,13 +161,41 @@ describe('loadWindow module', () => {
                 [' Science ', 'POLITICS', 'science']
             );
 
-            expect(key).toBe('ranks:century|categories:politics,science');
+            expect(key).toBe('ranks:century|categories:politics,science|countries:*');
         });
 
         it('подставляет звездочку (*) при пустых или неуказанных параметрах', () => {
-            expect(buildRequestShapeKey(null, null)).toBe('ranks:*|categories:*');
-            expect(buildRequestShapeKey(undefined, undefined)).toBe('ranks:*|categories:*');
-            expect(buildRequestShapeKey([], [])).toBe('ranks:*|categories:*');
+            expect(buildRequestShapeKey(null, null)).toBe('ranks:*|categories:*|countries:*');
+            expect(buildRequestShapeKey(undefined, undefined)).toBe('ranks:*|categories:*|countries:*');
+            expect(buildRequestShapeKey([], [])).toBe('ranks:*|categories:*|countries:*');
+        });
+
+        it('нормализует, дедуплицирует и сортирует список стран в канонический ключ кэша', () => {
+            const key1 = buildRequestShapeKey(['year'], ['culture'], ['xa', 'RU', 'ru']);
+            const key2 = buildRequestShapeKey(['year'], ['culture'], ['RU', 'XA']);
+
+            expect(key1).toBe(key2);
+            expect(key1).toContain('countries:RU,XA');
+        });
+
+        it('подставляет звездочку (*) для стран при пустом или неуказанном списке (режим Весь мир)', () => {
+            const emptyKey = buildRequestShapeKey(['year'], [], []);
+            const nullKey = buildRequestShapeKey(['year'], [], null);
+            const undefinedKey = buildRequestShapeKey(['year'], [], undefined);
+
+            expect(emptyKey).toBe(nullKey);
+            expect(nullKey).toBe(undefinedKey);
+            expect(emptyKey).toContain('countries:*');
+        });
+
+        it('формирует разные ключи кэша при изменении набора стран', () => {
+            const ruOnlyKey = buildRequestShapeKey(['year'], [], ['RU']);
+            const ruXaKey = buildRequestShapeKey(['year'], [], ['RU', 'XA']);
+            const worldKey = buildRequestShapeKey(['year'], [], []);
+
+            expect(ruOnlyKey).not.toBe(ruXaKey);
+            expect(ruOnlyKey).not.toBe(worldKey);
+            expect(ruXaKey).not.toBe(worldKey);
         });
 
         it('возвращает замороженную строку', () => {
@@ -177,7 +205,7 @@ describe('loadWindow module', () => {
     });
 
     describe('Функция shouldFetchEvents', () => {
-        const shapeKey = 'ranks:century,year|categories:*';
+        const shapeKey = 'ranks:century,year|categories:*|countries:*';
         const loadedWindow = { from_date: 0, to_date: 1000 };
 
         it('возвращает true при первичном старте (loadedWindow равен null)', () => {
@@ -187,10 +215,23 @@ describe('loadWindow module', () => {
 
         it('возвращает true при изменении формы запроса даже при полном вложении интервалов', () => {
             const required = { from_date: 100, to_date: 200 };
-            const newShapeKey = 'ranks:century,decade,year|categories:*';
+            const newShapeKey = 'ranks:century,decade,year|categories:*|countries:*';
 
             // Окно вложено, но изменился набор рангов — требуется обновить данные
             expect(shouldFetchEvents(required, loadedWindow, newShapeKey, shapeKey)).toBe(true);
+        });
+
+        it('возвращает true при изменении набора стран даже при полном вложении окна и совпадении рангов и категорий', () => {
+            const prevKey = buildRequestShapeKey(['century', 'year'], [], ['RU']);
+            const nextKey = buildRequestShapeKey(['century', 'year'], [], ['RU', 'XA']);
+
+            expect(shouldFetchEvents({ from_date: 100, to_date: 200 }, loadedWindow, nextKey, prevKey)).toBe(true);
+        });
+
+        it('возвращает false при полном совпадении окна, рангов, категорий и набора стран', () => {
+            const prevKey = buildRequestShapeKey(['century', 'year'], [], ['RU']);
+
+            expect(shouldFetchEvents({ from_date: 200, to_date: 800 }, loadedWindow, prevKey, prevKey)).toBe(false);
         });
 
         it('возвращает true, если требуемое окно выходит за пределы загруженного при неизменной форме', () => {

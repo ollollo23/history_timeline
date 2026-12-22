@@ -580,6 +580,7 @@ export async function fetchEvents(skip = 0, limit = 100) {
  * @param {number} [skip=0] Смещение пагинации.
  * @param {number} [limit=500] Лимит выборки событий.
  * @param {AbortSignal|null} [signal=null] Экземпляр AbortSignal для отмены сетевого запроса.
+ * @param {Array<string>} [countries=[]] Список строковых кодов стран ISO 3166-1 alpha-2 или XA для фильтрации (при пустом массиве фильтрация по странам не применяется — режим «Весь мир»).
  * @returns {Promise<Array<Object>>} Массив событий, пересекающих заданный интервал.
  * @throws {ApiError} При сетевом сбое, отказе сервера, таймауте или неверных параметрах диапазона.
  */
@@ -590,7 +591,8 @@ export async function fetchEventsInRange(
     ranks = null,
     skip = 0,
     limit = 500,
-    signal = null
+    signal = null,
+    countries = []
 ) {
     const params = new URLSearchParams({
         from_date: fromDate.toString(),
@@ -608,6 +610,14 @@ export async function fetchEventsInRange(
     if (Array.isArray(ranks) && ranks.length > 0) {
         ranks.forEach((rank) => {
             params.append('ranks', rank);
+        });
+    }
+
+    if (Array.isArray(countries) && countries.length > 0) {
+        countries.forEach((country) => {
+            if (typeof country === 'string' && country.trim().length > 0) {
+                params.append('countries', country.trim());
+            }
         });
     }
 

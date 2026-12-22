@@ -12,8 +12,18 @@ from fastapi import status
 from httpx import ASGITransport, AsyncClient
 
 from app.core.config.config import settings
-from app.core.constants import MEDIA_URL_MAX_LENGTH
-from app.core.enums import CalendarSystem, EventCategory, EventRank, EventStatus
+from app.core.constants import (
+    DEFAULT_COUNTRY_CODE,
+    MAX_COUNTRY_FILTER_ITEMS,
+    MEDIA_URL_MAX_LENGTH,
+)
+from app.core.enums import (
+    CalendarSystem,
+    EventCategory,
+    EventCountry,
+    EventRank,
+    EventStatus,
+)
 from app.core.exceptions import DomainError
 from app.crud.event import update_event as crud_update_event
 from app.main import app
@@ -50,6 +60,7 @@ def build_mock_event(**kwargs) -> Event:
         "end_date": 2000,
         "end_date_effective": 2000,
         "category": EventCategory.SCIENCE.value,
+        "country_codes": [DEFAULT_COUNTRY_CODE],
         "rank": EventRank.YEAR.value,
         "parent_id": None,
         "source": None,
@@ -225,8 +236,8 @@ async def test_get_events_in_range_success(
 ) -> None:
     """
     Проверка успешного запроса интервальной выборки GET /api/v1/events/range.
-    Валидирует статус 200 OK, работу фильтра по умолчанию (status='approved')
-    и нормализацию динамического атрибута collapsed_children_count в схеме ответа.
+    Валидирует статус 200 OK, работу фильтра по умолчанию (status='approved'),
+    наличие списка стран события и нормализацию collapsed_children_count в схеме ответа.
     """
     mock_event = build_mock_event(id=2, status=EventStatus.APPROVED.value)
     mock_result = MagicMock()
@@ -241,6 +252,7 @@ async def test_get_events_in_range_success(
     assert len(data) == 1
     assert data[0]["id"] == 2
     assert data[0]["collapsed_children_count"] == 0
+    assert data[0]["country_codes"] == [DEFAULT_COUNTRY_CODE]
     assert mock_db_session.execute.called
 
 
@@ -324,9 +336,69 @@ async def test_get_events_in_range_multiple_ranks_delegation(
         assert kwargs.get("from_date") == 0
         assert kwargs.get("to_date") == 1000
         assert kwargs.get("categories") is None
+        assert kwargs.get("countries") is None
         assert kwargs.get("status") == EventStatus.APPROVED.value
         assert kwargs.get("skip") == 0
         assert kwargs.get("limit") == 500
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "query_suffix",
+    [
+        "countries=XX",
+        "countries=ru",
+        "countries=",
+        "&".join(["countries=RU"] * (MAX_COUNTRY_FILTER_ITEMS + 1)),
+    ],
+)
+async def test_get_events_in_range_invalid_countries_returns_422(
+    async_client: AsyncClient,
+    query_suffix: str,
+) -> None:
+    """
+    Параметризованная проверка валидации query-параметра countries у GET /api/v1/events/range.
+    Отклоняет неизвестный код страны, нижний регистр, пустое значение и превышение лимита
+    в 200 значений со статусом 422 Unprocessable Content.
+    """
+    response = await async_client.get(
+        f"/api/v1/events/range?from_date=0&to_date=1000&{query_suffix}"
+    )
+
+    assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+    data = response.json()
+    assert isinstance(data.get("detail"), list)
+    assert any("countries" in str(err.get("loc", [])) for err in data["detail"])
+
+
+@pytest.mark.unit
+async def test_get_events_in_range_countries_deduplication_and_delegation(
+    async_client: AsyncClient,
+) -> None:
+    """
+    Проверка дедупликации повторяющихся значений query-параметра countries
+    с сохранением исходного порядка передачи при делегировании в list_events_in_range.
+    """
+    with patch(
+        "app.api.endpoints.events.list_events_in_range",
+        new_callable=AsyncMock,
+    ) as mock_list_events:
+        mock_list_events.return_value = []
+
+        response = await async_client.get(
+            "/api/v1/events/range?from_date=0&to_date=1000"
+            "&countries=RU&countries=ES&countries=RU&countries=XA&countries=ES"
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.json() == []
+
+        mock_list_events.assert_awaited_once()
+        assert mock_list_events.call_args.kwargs.get("countries") == [
+            EventCountry.RU.value,
+            EventCountry.ES.value,
+            EventCountry.XA.value,
+        ]
 
 
 @pytest.mark.unit
@@ -834,6 +906,58 @@ async def test_service_list_events_in_range_empty_ranks_returns_empty_list() -> 
     assert result == []
 
     # Подтверждение, что SQL-запрос к базе данных не отправлялся
+    mock_session.execute.assert_not_called()
+
+
+@pytest.mark.unit
+async def test_service_list_events_in_range_invalid_country_raises_domain_error() -> None:
+    """
+    Проверка прямой контрактной валидации недопустимых кодов стран в сервисном слое.
+    При передаче неизвестного кода ('XX') или нижнего регистра ('ru') функция обязана
+    выбросить DomainError до выполнения запроса к базе данных.
+    """
+    mock_session = AsyncMock()
+
+    # 1. Проверка отклонения неизвестного кода страны 'XX'
+    with pytest.raises(DomainError) as exc_unknown:
+        await list_events_in_range(
+            session=mock_session,
+            from_date=0,
+            to_date=1000,
+            countries=[EventCountry.RU.value, "XX"],
+        )
+    assert "XX" in str(exc_unknown.value)
+
+    # 2. Проверка отклонения нижнего регистра 'ru'
+    with pytest.raises(DomainError) as exc_lowercase:
+        await list_events_in_range(
+            session=mock_session,
+            from_date=0,
+            to_date=1000,
+            countries=["ru"],
+        )
+    assert "ru" in str(exc_lowercase.value)
+
+    # Подтверждение отсутствия обращений к базе данных
+    mock_session.execute.assert_not_called()
+
+
+@pytest.mark.unit
+async def test_service_list_events_in_range_empty_countries_returns_empty_list() -> None:
+    """
+    Проверка раннего возврата сервисного слоя при передаче пустого набора стран.
+    При countries=[] функция обязана немедленно вернуть пустой список без SQL-запроса.
+    """
+    mock_session = AsyncMock()
+
+    result = await list_events_in_range(
+        session=mock_session,
+        from_date=0,
+        to_date=1000,
+        countries=[],
+    )
+
+    assert result == []
     mock_session.execute.assert_not_called()
 
 

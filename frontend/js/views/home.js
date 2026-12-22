@@ -2,8 +2,8 @@
  * Модуль представления домашней страницы (главный экран таймлайна).
  * Реализует контракт жизненного цикла SPA-представлений платформы History Timeline:
  * декларативную HTML-разметку, фазу монтирования (mount) с инициализацией контроллера Canvas,
- * панели слоев категорий, часов реального времени и боковой панели детализации,
- * а также фазу демонтирования (unmount) с полной очисткой системных ресурсов
+ * панели фильтрации по странам, панели слоев категорий, часов реального времени и боковой
+ * панели детализации, а также фазу демонтирования (unmount) с полной очисткой системных ресурсов
  * без использования инлайн-стилей для соблюдения политики CSP.
  */
 
@@ -16,6 +16,7 @@ import { formatContextInterval } from '../timeline/format.js';
 import { createDetailPanel } from '../components/detailPanel.js';
 import { createClock } from '../components/clock.js';
 import { createLayerPanel } from '../components/layerPanel.js';
+import { createCountryPanel } from '../components/countryPanel.js';
 import {
     loadLayerState,
     saveLayerState,
@@ -24,6 +25,10 @@ import {
     getCategoryRequest,
     countVisibleLayers,
 } from '../timeline/layers.js';
+import {
+    loadCountryFilterState,
+    saveCountryFilterState,
+} from '../timeline/countryFilter.js';
 import { isAuthenticated, subscribeSession } from '../services/session.js';
 
 /**
@@ -67,8 +72,10 @@ export function renderHome() {
     let timelineController = null;
     let detailPanel = null;
     let layerPanel = null;
+    let countryPanel = null;
     let clock = null;
     let layerState = null;
+    let countryState = null;
     let resetClickListener = null;
     let savedResetBtnElement = null;
     let statusRafId = null;
@@ -90,6 +97,9 @@ export function renderHome() {
 
             <!-- Индикатор проверки связи с бэкендом (динамически обновляется контроллером) -->
             <div id="api-status" class="api-status-badge">Инициализация соединения с API...</div>
+
+            <!-- Контейнер компактной панели фильтрации событий по странам -->
+            <div id="timeline-country-panel"></div>
 
             <!-- Контейнер панели управления слоями и быстрыми фильтрами -->
             <div id="timeline-layer-panel"></div>
@@ -117,7 +127,7 @@ export function renderHome() {
 
     /**
      * Фаза монтирования: вызывается маршрутизатором после вставки разметки в DOM.
-     * Инициализирует интерактивный контроллер таймлайна, панель деталей, панель слоев, часы и слушатели событий.
+     * Инициализирует интерактивный контроллер таймлайна, панель деталей, панель стран, панель слоев, часы и слушатели событий.
      *
      * @param {HTMLElement} [container] Корневой элемент монтирования представления.
      */
@@ -135,6 +145,7 @@ export function renderHome() {
         const directionsInfoElement = root.querySelector('#timeline-directions-info');
         const loadingStatusElement = root.querySelector('#timeline-loading-status');
         const truncationWarningElement = root.querySelector('#timeline-truncation-warning');
+        const countryPanelContainer = root.querySelector('#timeline-country-panel');
         const layerPanelContainer = root.querySelector('#timeline-layer-panel');
         const nowElement = root.querySelector('#timeline-now-info');
 
@@ -146,8 +157,9 @@ export function renderHome() {
         // Сохранение ссылки на кнопку сброса для безопасного снятия слушателя в unmount
         savedResetBtnElement = resetBtnElement;
 
-        // Загрузка сохраненного состояния слоев из хранилища
+        // Загрузка сохраненного состояния слоев и фильтра стран из хранилища
         layerState = loadLayerState();
+        countryState = loadCountryFilterState();
 
         // Инициализация компонента боковой панели детализации с передачей обработчиков и предиката прав
         detailPanel = createDetailPanel(containerElement, {
@@ -309,6 +321,33 @@ export function renderHome() {
         };
 
         /**
+         * Обработчик реактивного изменения состояния фильтра стран.
+         *
+         * @param {Object} next Новое состояние фильтра стран.
+         */
+        const handleCountryChange = (next) => {
+            countryState = next;
+
+            if (timelineController && typeof timelineController.setCountryState === 'function') {
+                timelineController.setCountryState(next);
+            }
+
+            if (countryPanel && typeof countryPanel.update === 'function') {
+                countryPanel.update(next);
+            }
+
+            saveCountryFilterState(next);
+
+            if (timelineController) {
+                updateStatus(
+                    timelineController.getState(),
+                    timelineController.getStoreState(),
+                    timelineController.getSelectionState()
+                );
+            }
+        };
+
+        /**
          * Обработчик реактивного изменения состояния слоев (фильтрация, порядок, прозрачность).
          *
          * @param {Object} next Новое состояние слоев.
@@ -338,6 +377,14 @@ export function renderHome() {
             }
         };
 
+        // Инициализация компактной панели фильтрации событий по странам
+        if (countryPanelContainer) {
+            countryPanel = createCountryPanel(countryPanelContainer, {
+                initialState: countryState,
+                onChange: handleCountryChange,
+            });
+        }
+
         // Инициализация интерактивной панели слоев
         if (layerPanelContainer) {
             layerPanel = createLayerPanel(layerPanelContainer, {
@@ -346,12 +393,12 @@ export function renderHome() {
             });
         }
 
-        // Создание контроллера интерактивного взаимодействия с холстом с передачей состояния слоев
+        // Создание контроллера интерактивного взаимодействия с холстом с передачей состояния слоев и стран
         timelineController = createTimelineController(
             canvasElement,
             containerElement,
             updateStatus,
-            { layerState }
+            { layerState, countryState }
         );
 
         // Инициализация и запуск компонента часов реального времени
@@ -401,10 +448,14 @@ export function renderHome() {
             sessionUnsubscribe = null;
         }
 
-        // Остановка и очистка часов и панели слоев
+        // Остановка и очистка часов, панели стран и панели слоев
         if (clock) {
             clock.destroy();
             clock = null;
+        }
+        if (countryPanel) {
+            countryPanel.destroy();
+            countryPanel = null;
         }
         if (layerPanel) {
             layerPanel.destroy();
@@ -446,8 +497,9 @@ export function renderHome() {
             timelineController = null;
         }
 
-        // Обнуление состояния слоев
+        // Обнуление состояния слоев и фильтра стран
         layerState = null;
+        countryState = null;
     };
 
     return { html, mount, unmount };

@@ -10,16 +10,19 @@ from typing import Any
 
 from sqlalchemy import (
     BIGINT,
+    String,
     cast,
     func,
     literal,
     select,
     text,
 )
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, with_expression
 
 from app.core.constants import (
+    COUNTRY_CODE_LENGTH,
     RANGE_SAMPLE_HASH_MODULUS,
     RANGE_SAMPLE_HASH_MULTIPLIER,
 )
@@ -165,20 +168,29 @@ async def get_events_in_range(
     to_date: int,
     categories: list[str] | None = None,
     ranks: list[str] | None = None,
+    countries: Sequence[str] | None = None,
     status: str | None = None,
     skip: int = 0,
     limit: int = 500,
 ) -> Sequence[Event]:
     """
     Выборка событий, попадающих во временной диапазон [from_date, to_date],
-    с опциональной фильтрацией по категориям, рангам масштабирования и статусу модерации.
-    Использует оператор перекрытия диапазонов (&&) для функционального GiST-индекса.
+    с опциональной фильтрацией по категориям, рангам масштабирования, странам
+    и статусу модерации. Использует оператор перекрытия диапазонов (&&)
+    для функционального GiST-индекса.
+
+    Параметры фильтрации:
+    - countries: последовательность строковых кодов стран ISO 3166-1 alpha-2;
+      при значении None фильтрация по стране не применяется, при пустой
+      последовательности возвращается пустой список, при непустой используется
+      оператор перекрытия массивов (&&) по GIN-индексу с учетом активного
+      фильтра стран при подсчете collapsed_children_count.
 
     Особенности выборки:
     - Вычисление динамического атрибута Event.collapsed_children_count через with_expression:
       подсчитывает число подтвержденных дочерних событий, чей ранг скрыт текущим масштабом
-      (rank не входит в переданный список ranks), с учетом активного фильтра категорий
-      (если параметр categories передан). При ranks is None возвращает 0.
+      (rank не входит в переданный список ranks), с учетом активных фильтров категорий
+      и стран (если параметры categories и countries переданы). При ranks is None возвращает 0.
     - Четырехуровневый детерминированный порядок сортировки:
       1. depth_level ASC: приоритет крупным эпохам и важным событиям перед локальными;
       2. (end_date_effective - start_date) DESC: приоритет более длительным интервалам;
@@ -196,6 +208,9 @@ async def get_events_in_range(
         "int8range(:from_date, :to_date, '[]')"
     ).bindparams(from_date=from_date, to_date=to_date)
 
+    # Локальная копия списка кодов стран без мутации входной последовательности
+    country_list = list(countries) if countries is not None else None
+
     statement = select(Event).where(time_filter)
 
     # Динамический подсчет прямых дочерних событий, скрытых текущим масштабом детализации
@@ -212,6 +227,16 @@ async def get_events_in_range(
         # Учет активного фильтра категорий в подзапросе агрегированных потомков
         if categories is not None:
             child_stmt = child_stmt.where(child_event.category.in_(categories))
+        # Учет активного фильтра стран в подзапросе агрегированных потомков
+        if country_list is not None:
+            if len(country_list) == 0:
+                child_stmt = child_stmt.where(literal(False))
+            else:
+                child_stmt = child_stmt.where(
+                    child_event.country_codes.overlap(
+                        cast(country_list, ARRAY(String(COUNTRY_CODE_LENGTH)))
+                    )
+                )
         count_expr = child_stmt.scalar_subquery()
 
     statement = statement.options(with_expression(Event.collapsed_children_count, count_expr))
@@ -223,6 +248,15 @@ async def get_events_in_range(
     # Фильтрация по уровням детализации (рангам масштабирования)
     if ranks is not None:
         statement = statement.where(Event.rank.in_(ranks))
+
+    # Фильтрация по массиву кодов стран с использованием оператора перекрытия массивов (&&)
+    if country_list is not None:
+        if len(country_list) == 0:
+            statement = statement.where(literal(False))
+        else:
+            statement = statement.where(
+                Event.country_codes.overlap(cast(country_list, ARRAY(String(COUNTRY_CODE_LENGTH))))
+            )
 
     # Фильтрация по статусу модерации
     if status is not None:
@@ -359,6 +393,7 @@ class EventCRUD:
         to_date: int,
         categories: list[str] | None = None,
         ranks: list[str] | None = None,
+        countries: Sequence[str] | None = None,
         status: str | None = None,
         skip: int = 0,
         limit: int = 500,
@@ -370,6 +405,7 @@ class EventCRUD:
             to_date=to_date,
             categories=categories,
             ranks=ranks,
+            countries=countries,
             status=status,
             skip=skip,
             limit=limit,

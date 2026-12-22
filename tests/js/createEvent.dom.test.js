@@ -142,6 +142,8 @@ describe('Представления создания и правки истор
             expect(container.querySelector('#event-end-date')).not.toBeNull();
             expect(container.querySelector('#event-category')).not.toBeNull();
             expect(container.querySelector('#event-rank')).not.toBeNull();
+            expect(container.querySelector('#event-countries-picker')).not.toBeNull();
+            expect(container.querySelector('#event-countries-error')).not.toBeNull();
             expect(container.querySelector('#event-description-editor-container')).not.toBeNull();
             expect(container.querySelector('#event-media-section')).not.toBeNull();
             expect(container.querySelector('#submit-event-btn')).not.toBeNull();
@@ -507,6 +509,7 @@ describe('Представления создания и правки истор
                 end_date: 1050,
                 category: 'culture',
                 rank: 'year',
+                country_codes: ['RU'],
                 description: null,
                 media_payload: null,
             });
@@ -514,6 +517,47 @@ describe('Представления создания и правки истор
             expect(statusMsg.classList.contains('form-status-success')).toBe(true);
             expect(statusMsg.textContent).toContain('Заявка №42 отправлена на модерацию');
             expect(statusMsg.querySelector('a[href="/submissions"][data-link]')).not.toBeNull();
+        });
+
+        it('отправляет несколько выбранных стран в поле country_codes при создании заявки', async () => {
+            const mockFetch = vi.fn().mockResolvedValue(
+                createJsonResponse(201, {
+                    id: 43,
+                    status: 'pending',
+                    title: 'Событие нескольких стран',
+                })
+            );
+            vi.stubGlobal('fetch', mockFetch);
+
+            container.innerHTML = view.html;
+            view.mount(container);
+
+            container.querySelector('#event-title').value = 'Событие нескольких стран';
+            container.querySelector('#event-start-date').value = '1000';
+            container.querySelector('#event-category').value = 'culture';
+            container.querySelector('#event-rank').value = 'year';
+
+            const pickerRoot = container.querySelector('#event-countries-picker');
+            const searchInput = pickerRoot.querySelector('input');
+            expect(searchInput).not.toBeNull();
+
+            searchInput.focus();
+            searchInput.value = 'xa';
+            searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+            const xaCheckbox = container.querySelector('input[type="checkbox"][data-country-code="XA"]');
+            expect(xaCheckbox).not.toBeNull();
+            xaCheckbox.click();
+
+            const form = container.querySelector('#create-event-form');
+            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+
+            await vi.waitFor(() => {
+                expect(mockFetch).toHaveBeenCalledTimes(1);
+            });
+
+            const sentPayload = JSON.parse(mockFetch.mock.calls[0][1].body);
+            expect(sentPayload.country_codes).toEqual(['RU', 'XA']);
         });
     });
 
@@ -613,6 +657,34 @@ describe('Представления создания и правки истор
             });
 
             expect(titleError.textContent).toBe('Слишком короткий заголовок');
+        });
+
+        it('распределяет ошибки валидации 422 для country_codes и country_codes.0 в #event-countries-error', async () => {
+            const mockFetch = vi.fn().mockResolvedValue(
+                createJsonResponse(422, {
+                    detail: [
+                        { loc: ['body', 'country_codes'], msg: 'Выберите хотя бы одну страну' },
+                    ],
+                })
+            );
+            vi.stubGlobal('fetch', mockFetch);
+
+            container.innerHTML = view.html;
+            view.mount(container);
+
+            const form = container.querySelector('#create-event-form');
+            container.querySelector('#event-title').value = 'Событие без страны';
+            container.querySelector('#event-start-date').value = '100';
+            container.querySelector('#event-category').value = 'politics';
+
+            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+
+            const countriesError = container.querySelector('#event-countries-error');
+            await vi.waitFor(() => {
+                expect(countriesError.classList.contains('is-visible')).toBe(true);
+            });
+
+            expect(countriesError.textContent).toBe('Выберите хотя бы одну страну');
         });
 
         it('транслирует индекс media_payload.0.title во вторую физическую строку при пустой первой строке', async () => {
@@ -740,6 +812,7 @@ describe('Представления создания и правки истор
             end_date: -8412931200,
             category: 'politics',
             rank: 'day',
+            country_codes: ['DE', 'RU'],
             description: 'Подробное описание в **Markdown**',
             updated_at: '2026-11-26T04:15:30.123456Z',
             media_payload: [
@@ -893,12 +966,66 @@ describe('Представления создания и правки истор
             expect('end_date' in sentBody).toBe(false);
             expect('category' in sentBody).toBe(false);
             expect('rank' in sentBody).toBe(false);
+            expect('country_codes' in sentBody).toBe(false);
             expect('media_payload' in sentBody).toBe(false);
             expect(sentBody.base_updated_at).toBe('2026-11-26T04:15:30.123456Z');
 
             expect(statusMsg.classList.contains('form-status-success')).toBe(true);
             expect(statusMsg.textContent).toContain('Заявка №88 отправлена на модерацию');
             expect(statusMsg.querySelector('a[href="/submissions"][data-link]')).not.toBeNull();
+        });
+
+        it('включает country_codes в дифференциальную правку при добавлении или удалении страны', async () => {
+            window.history.replaceState(null, '', '/events/edit?id=55');
+
+            const mockFetch = vi
+                .fn()
+                .mockResolvedValueOnce(createJsonResponse(200, sampleEventPayload))
+                .mockResolvedValueOnce(
+                    createJsonResponse(201, {
+                        id: 89,
+                        status: 'pending',
+                        operation: 'update',
+                        event_id: 55,
+                    })
+                );
+            vi.stubGlobal('fetch', mockFetch);
+
+            mountView(renderEditEvent());
+
+            await vi.waitFor(() => {
+                expect(container.querySelector('#event-title').value).toBe(
+                    'Основание Санкт-Петербурга'
+                );
+            });
+
+            const pickerRoot = container.querySelector('#event-countries-picker');
+            const searchInput = pickerRoot.querySelector('input');
+            expect(searchInput).not.toBeNull();
+
+            searchInput.focus();
+            searchInput.value = 'xa';
+            searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+            const xaCheckbox = container.querySelector('input[type="checkbox"][data-country-code="XA"]');
+            expect(xaCheckbox).not.toBeNull();
+            xaCheckbox.click();
+
+            const form = container.querySelector('#create-event-form');
+            form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+
+            await vi.waitFor(() => {
+                expect(mockFetch).toHaveBeenCalledTimes(2);
+            });
+
+            expect(mockFetch.mock.calls[1][0]).toBe('/api/v1/events/55/submissions');
+            expect(mockFetch.mock.calls[1][1].method).toBe('POST');
+
+            const sentBody = JSON.parse(mockFetch.mock.calls[1][1].body);
+            expect(sentBody).toEqual({
+                country_codes: ['DE', 'RU', 'XA'],
+                base_updated_at: '2026-11-26T04:15:30.123456Z',
+            });
         });
 
         it('при конфликте версий HTTP 409 выводит сообщение сервера и перезагружает актуальные данные по кнопке', async () => {

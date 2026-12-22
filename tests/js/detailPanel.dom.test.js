@@ -5,6 +5,7 @@
  * Выполняются в виртуальной среде happy-dom с использованием фреймворка Vitest.
  * Проверяют структуру DOM, безопасный рендеринг Markdown, плейсхолдер при пустом описании,
  * валидацию и отображение первоисточника через getSafeLinkAttributes,
+ * отображение стран события (event.country_codes),
  * монтирование и строгую утилизацию медиа-плееров, список потомков и снятие обработчиков.
  */
 
@@ -244,6 +245,122 @@ describe('Компонент панели деталей (detailPanel.js)', () =
             expect(sourceEl.style.display).toBe('block');
             expect(sourceEl.querySelector('a')).toBeNull();
             expect(sourceEl.textContent).toContain('javascript:alert(1)');
+
+            panel.destroy();
+        });
+    });
+
+    describe('Отображение стран события (event.country_codes)', () => {
+        it('отображает одну страну с префиксом «Страна: »', () => {
+            const panel = createDetailPanel(container);
+
+            panel.render({
+                id: 301,
+                title: 'Событие в России',
+                start_date: 0,
+                category: 'politics',
+                country_codes: ['RU'],
+            });
+
+            const countriesEl = panel.element.querySelector('.timeline-detail-countries');
+            expect(countriesEl).not.toBeNull();
+            expect(countriesEl.style.display).toBe('block');
+            expect(countriesEl.textContent).toBe('Страна: Россия');
+
+            panel.destroy();
+        });
+
+        it('отображает список нескольких стран с префиксом «Страны: » и расшифровкой кода XA', () => {
+            const panel = createDetailPanel(container);
+
+            panel.render({
+                id: 302,
+                title: 'Международное событие',
+                start_date: 0,
+                category: 'culture',
+                country_codes: ['RU', 'XA'],
+            });
+
+            const countriesEl = panel.element.querySelector('.timeline-detail-countries');
+            expect(countriesEl).not.toBeNull();
+            expect(countriesEl.style.display).toBe('block');
+            expect(countriesEl.textContent.startsWith('Страны: ')).toBe(true);
+            expect(countriesEl.textContent).toContain('Россия');
+            expect(countriesEl.textContent).toContain('Древний мир');
+
+            panel.destroy();
+        });
+
+        it('защищает от XSS при передаче неизвестного или вредоносного кода страны', () => {
+            const panel = createDetailPanel(container);
+
+            panel.render({
+                id: 303,
+                title: 'Тест XSS в странах',
+                start_date: 0,
+                category: 'science',
+                country_codes: ['<img src=x onerror=alert(1)>'],
+            });
+
+            const countriesEl = panel.element.querySelector('.timeline-detail-countries');
+            expect(countriesEl).not.toBeNull();
+            expect(countriesEl.querySelector('img')).toBeNull();
+            expect(countriesEl.querySelector('script')).toBeNull();
+            expect(countriesEl.children.length).toBe(0);
+            expect(panel.element.querySelectorAll('img, script').length).toBe(0);
+
+            panel.destroy();
+        });
+
+        it('очищает и скрывает блок стран при hide() и при переключении на событие без country_codes', () => {
+            const panel = createDetailPanel(container);
+
+            panel.render({
+                id: 304,
+                title: 'Событие в России',
+                start_date: 0,
+                category: 'politics',
+                country_codes: ['RU'],
+            });
+
+            const countriesEl = panel.element.querySelector('.timeline-detail-countries');
+            expect(countriesEl).not.toBeNull();
+            expect(countriesEl.style.display).toBe('block');
+            expect(countriesEl.textContent).toBe('Страна: Россия');
+
+            panel.hide();
+            expect(countriesEl.textContent).toBe('');
+            expect(countriesEl.style.display).toBe('none');
+
+            panel.render({
+                id: 305,
+                title: 'Событие в нескольких странах',
+                start_date: 100,
+                category: 'politics',
+                country_codes: ['RU', 'DE'],
+            });
+            expect(countriesEl.style.display).toBe('block');
+
+            // Проверка очистки при пустом массиве country_codes
+            panel.render({
+                id: 306,
+                title: 'Событие с пустым списком стран',
+                start_date: 200,
+                category: 'economy',
+                country_codes: [],
+            });
+            expect(countriesEl.textContent).toBe('');
+            expect(countriesEl.style.display).toBe('none');
+
+            // Проверка очистки при отсутствующем поле country_codes
+            panel.render({
+                id: 307,
+                title: 'Событие без поля стран',
+                start_date: 300,
+                category: 'science',
+            });
+            expect(countriesEl.textContent).toBe('');
+            expect(countriesEl.style.display).toBe('none');
 
             panel.destroy();
         });

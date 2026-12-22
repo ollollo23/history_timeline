@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.enums import EventRank, EventStatus
+from app.core.enums import EventCountry, EventRank, EventStatus
 from app.core.exceptions import (
     DomainError,
     EventNotFoundError,
@@ -279,6 +279,47 @@ async def list_events(
     )
 
 
+def _normalize_country_filter(
+    countries: Sequence[EventCountry | str] | None,
+) -> list[str] | None:
+    """
+    Валидирует и нормализует последовательность кодов стран для интервальной выборки.
+
+    Проверяет допустимость каждого кода по справочнику EventCountry в строгом верхнем
+    регистре и удаляет дубликаты с сохранением исходного порядка элементов.
+
+    :param countries: Последовательность элементов EventCountry или строковых кодов стран.
+    :return: Список уникальных валидных строковых кодов стран либо None.
+    :raises DomainError: Если передана строка/байты вместо коллекции либо невалидный код страны.
+    """
+    if countries is None:
+        return None
+
+    # Защита от неявного посимвольного итерирования по строковым и байтовым объектам
+    if isinstance(countries, (str, bytes)):
+        raise DomainError(
+            "Параметр фильтра стран должен быть передан в виде последовательности кодов."
+        )
+
+    if len(countries) == 0:
+        return []
+
+    allowed_countries = {country.value for country in EventCountry}
+    normalized: list[str] = []
+    seen: set[str] = set()
+
+    for item in countries:
+        raw_code = item.value if isinstance(item, EventCountry) else item
+        if not isinstance(raw_code, str) or raw_code not in allowed_countries:
+            raise DomainError(f"Недопустимый код страны: '{raw_code}'.")
+
+        if raw_code not in seen:
+            seen.add(raw_code)
+            normalized.append(raw_code)
+
+    return normalized
+
+
 async def list_events_in_range(
     session: AsyncSession,
     from_date: int,
@@ -288,9 +329,10 @@ async def list_events_in_range(
     status: str | None = None,
     skip: int = 0,
     limit: int = 500,
+    countries: Sequence[EventCountry | str] | None = None,
 ) -> Sequence[Event]:
     """
-    Выборка событий в заданном временном диапазоне с валидацией границ и уровней детализации.
+    Выборка событий в заданном временном диапазоне с валидацией границ, рангов и стран.
 
     Особенности выборки:
     - Усечение результирующей выборки на уровне базы данных выполняется по важности (depth_level),
@@ -309,9 +351,13 @@ async def list_events_in_range(
     :param status: Статус модерации события.
     :param skip: Смещение пагинации.
     :param limit: Лимит выборки событий.
+    :param countries: Последовательность элементов EventCountry или строковых кодов
+        ISO 3166-1 alpha-2 / XA; при None фильтрация по странам не применяется, при пустой
+        последовательности возвращается пустой список без запроса к БД.
     :return: Последовательность найденных событий с заполненным collapsed_children_count.
     :raises InvalidDateRangeError: Если to_date меньше from_date.
-    :raises DomainError: Если в переданном наборе ranks присутствует неизвестный ранг.
+    :raises DomainError: Если в переданном наборе ranks присутствует неизвестный ранг
+        либо в countries передан недопустимый код страны.
     """
     # Доменная валидация корректности запрошенного временного интервала
     if to_date < from_date:
@@ -334,6 +380,11 @@ async def list_events_in_range(
                     f"Допустимые значения: {sorted(allowed_ranks)}."
                 )
 
+    # Доменная валидация и нормализация фильтра стран с сохранением порядка кодов
+    normalized_countries = _normalize_country_filter(countries)
+    if normalized_countries is not None and len(normalized_countries) == 0:
+        return []
+
     # Делегирование запроса слою доступа к данным
     return await crud_get_events_in_range(
         session,
@@ -341,6 +392,7 @@ async def list_events_in_range(
         to_date=to_date,
         categories=categories,
         ranks=ranks,
+        countries=normalized_countries,
         status=status,
         skip=skip,
         limit=limit,

@@ -1,3 +1,4 @@
+```markdown
 # History Timeline API
 
 Интерактивная платформа для визуализации и анализа исторических процессов, предоставляющая REST API с поддержкой иерархических связей событий, хронологической фильтрации диапазонов, строгим контролем целостности данных на уровне СУБД, подсистемой аутентификации и премодерации заявок, а также математическим ядром временной шкалы на базе пролептического григорианского календаря. Параметр календарной системы заложен в модуль calendar.js как точка архитектурного расширения (в настоящее время поддерживается исключительно единая пролептическая григорианская система).
@@ -26,6 +27,7 @@
 ```bash
 git clone <URL_РЕПОЗИТОРИЯ>
 cd history_timeline
+
 ```
 
 ### Создание и активация виртуального окружения Python
@@ -37,6 +39,7 @@ cd history_timeline
 ```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
+
 ```
 
 > Примечание: Если выполнение скриптов отключено в Windows PowerShell, выполните предварительную команду:
@@ -47,6 +50,7 @@ python -m venv .venv
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
+
 ```
 
 ### Установка зависимостей бэкенда
@@ -56,6 +60,7 @@ source .venv/bin/activate
 ```bash
 python -m pip install --upgrade pip
 pip install -r requirements.txt -r requirements-dev.txt
+
 ```
 
 ### Установка зависимостей фронтенда и тестового контура Node.js
@@ -66,6 +71,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 ```bash
 npm install
+
 ```
 
 > Примечание для CI/CD: В автоматизированных конвейерах сборки рекомендуется использовать команду npm ci для детерминированной установки строго зафиксированных версий пакетов из package-lock.json.
@@ -78,12 +84,14 @@ npm install
 
 ```bash
 cp .env.example .env
+
 ```
 
 Для Windows (PowerShell / CMD):
 
 ```powershell
 copy .env.example .env
+
 ```
 
 Отредактируйте параметры подключения в созданном файле .env в соответствии с вашей конфигурацией:
@@ -114,7 +122,7 @@ copy .env.example .env
 | REFRESH_TOKEN_EXPIRE_DAYS | integer | Время жизни refresh-токена в днях | 7 |
 | COOKIE_SECURE | boolean | Флаг Secure для refresh-cookie: False для локальной разработки по HTTP, True для HTTPS в продакшене | False |
 | COOKIE_SAMESITE | string | Политика SameSite для refresh-cookie (lax, strict, none) | lax |
-| COOKIE_DOMAIN | string \| None | Домен действия refresh-cookie | None |
+| COOKIE_DOMAIN | string | None | Домен действия refresh-cookie | None |
 | LOGIN_MAX_FAILED_ATTEMPTS | integer | Порог последовательных неудачных попыток входа до временной блокировки учетной записи | 10 |
 | LOGIN_LOCKOUT_MINUTES | integer | Длительность временной блокировки учетной записи после превышения порога ошибок входа (в минутах) | 15 |
 
@@ -128,6 +136,7 @@ copy .env.example .env
 
 ```sql
 CREATE DATABASE timeline_db WITH OWNER postgres ENCODING 'UTF8';
+
 ```
 
 2. Применение схемы базы данных через Alembic:
@@ -135,6 +144,7 @@ CREATE DATABASE timeline_db WITH OWNER postgres ENCODING 'UTF8';
 
 ```bash
 alembic upgrade head
+
 ```
 
 3. Инициализация тестовой базы данных:
@@ -142,6 +152,7 @@ alembic upgrade head
 
 ```bash
 python scripts/create_test_db.py
+
 ```
 
 ---
@@ -152,14 +163,15 @@ python scripts/create_test_db.py
 
 ```bash
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+
 ```
 
 После успешного старта сервиса доступны следующие сетевые интерфейсы:
 
-* Интерактивная документация Swagger UI: http://127.0.0.1:8000/docs
-* Альтернативная документация ReDoc: http://127.0.0.1:8000/redoc
-* Точка контроля состояния сервиса и подключения к БД (Health Check): http://127.0.0.1:8000/api/v1/health
-* Клиентский веб-интерфейс Single Page Application: http://127.0.0.1:8000/
+* Интерактивная документация Swagger UI: [http://127.0.0.1:8000/docs](https://www.google.com/search?q=http://127.0.0.1:8000/docs)
+* Альтернативная документация ReDoc: [http://127.0.0.1:8000/redoc](https://www.google.com/search?q=http://127.0.0.1:8000/redoc)
+* Точка контроля состояния сервиса и подключения к БД (Health Check): [http://127.0.0.1:8000/api/v1/health](https://www.google.com/search?q=http://127.0.0.1:8000/api/v1/health)
+* Клиентский веб-интерфейс Single Page Application: [http://127.0.0.1:8000/](https://www.google.com/search?q=http://127.0.0.1:8000/)
 
 ### Спецификация REST API
 
@@ -175,6 +187,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 | to_date | integer (BIGINT) | Да | — | Конечная хронологическая граница диапазона в секундах Unix. Должна быть >= from_date. |
 | categories | list[string] | Нет | None | Фильтр по категориям: culture, politics, economy, science. |
 | ranks | list[string] | Нет | None | Фильтр по уровням детализации: century, decade, year, month, day, hour, minute, second. |
+| countries | list[string] | Нет | None | Фильтр по ISO-кодам стран (195 государств ООН и код XA) строго в верхнем регистре. Отсутствие параметра соответствует режиму «Весь мир». Передается повторяющимися ключами: countries=RU&countries=XA. |
 | skip | integer | Нет | 0 | Смещение пагинации (ge = 0). |
 | limit | integer | Нет | 500 | Максимальный размер выборки (ge = 1, le = 5000). |
 
@@ -192,7 +205,7 @@ uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ##### Сериализация параметров и поведение фильтра ranks
 
 * Формат передачи в URL: Коллекции значений передаются стандартным протокольным способом через повторяющиеся query-ключи, например:
-GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categories=science
+GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categories=science&countries=RU&countries=XA
 * Поведение на уровне HTTP-эндпоинта: Достижимы только два состояния: параметр отсутствует (значение None, фильтрация отключается, сервис возвращает события всех рангов) либо параметр содержит одно или несколько допустимых значений. Передача пустой строки или недопустимого литерала (например, ?ranks=invalid) отсекается валидацией перечисления EventRank со статусом HTTP 422 Unprocessable Content. По HTTP пустой список передать нельзя.
 * Семантика пустого списка (ranks=[]): Относится исключительно к прямому вызову сервисной функции list_events_in_range из другого серверного кода. В этом случае сервисный слой применяет оптимизацию раннего возврата и возвращает пустой список [] без обращения к базе данных. На уровне CRUD пустой список транслируется в заведомо ложное SQL-условие (1 = 0).
 
@@ -208,6 +221,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 {
   "detail": "Историческое событие с ID {event_id} не найдено"
 }
+
 ```
 
 Возврат статуса 404 вместо 403 или 200 полностью исключает раскрытие информации о существовании черновых или отклоненных записей внешним клиентам (защита от сканирования идентификаторов / ID Enumeration Attack).
@@ -249,10 +263,12 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 
 * Архитектурная база: доменный класс ApiError расширяет стандартный JavaScript-класс Error, предоставляя унифицированную модель для всех типов транспортных и протокольных отказов.
 * Инкапсулированные свойства:
-    * status: числовой код ответа HTTP (400, 401, 403, 404, 409, 422, 500) либо значение null при системных обрывах соединения, сетевых отказах и прерываниях по таймауту;
-    * detail: нормализованное тело ответа сервера (строковое сообщение, массив структурных ошибок Pydantic или null);
-    * message: диагностическое текстовое описание, оптимизированное для безопасного отображения в интерфейсе;
-    * cause: ссылка на исходное низкоуровневое исключение (TypeError, DOMException AbortError, TimeoutError), обеспечивающая программную диагностику первопричины сбоя.
+* status: числовой код ответа HTTP (400, 401, 403, 404, 409, 422, 500) либо значение null при системных обрывах соединения, сетевых отказах и прерываниях по таймауту;
+* detail: нормализованное тело ответа сервера (строковое сообщение, массив структурных ошибок Pydantic или null);
+* message: диагностическое текстовое описание, оптимизированное для безопасного отображения в интерфейсе;
+* cause: ссылка на исходное низкоуровневое исключение (TypeError, DOMException AbortError, TimeoutError), обеспечивающая программную диагностику первопричины сбоя.
+
+
 * Маршрутизация ошибок: строгая типизация err instanceof ApiError в представлениях исключает непредсказуемое поведение UI, разделяя истечение сессии (401), нехватку прав доступа (403), конфликт версий оптимистической блокировки или дубликата (409), адресную трансляцию серверных валидаций Pydantic (422) по элементам формы и общие аварийные статусы.
 
 ### Клиентский контур данных и модель кэширования
@@ -262,7 +278,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 #### Ключевые архитектурные принципы контура данных
 
 1. Модель одного загруженного окна (Single Loaded Window):
-Хранилище eventStore.js кэширует в оперативной памяти ровно один непрерывный интервал [from_date, to_date] и нормализованный строковый ключ формы запроса ranks:...|categories:.... Если при перемещении камеры требуемое видимое окно полностью укладывается внутрь загруженного интервала, а состав рангов и категорий не изменился, сетевой запрос не выполняется, и данные мгновенно отображаются из кэша.
+Хранилище eventStore.js кэширует в оперативной памяти ровно один непрерывный интервал [from_date, to_date] и нормализованный строковый ключ формы запроса ranks:...|categories:...|countries:.... Если при перемещении камеры требуемое видимое окно полностью укладывается внутрь загруженного интервала, а состав рангов, категорий и стран не изменился, сетевой запрос не выполняется, и данные мгновенно отображаются из кэша.
 2. Множитель упреждения (Prefetch Multiplier):
 Константа DEFAULT_PREFETCH_MULTIPLIER = 3 расширяет запрашиваемый интервал втрое относительно видимой ширины экрана с центрированием на видимом отрезке. Нижняя граница from_date округляется строго вниз (Math.floor), а верхняя to_date — строго вверх (Math.ceil), что устраняет риск ошибки валидации FastAPI 422 при вещественных координатах камеры. Границы окна жестко ограничиваются системными пределами TIMELINE_MIN_TIMESTAMP и TIMELINE_MAX_TIMESTAMP.
 3. Подавление частоты запросов (Debounce):
@@ -350,7 +366,16 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 * Архитектура компонента layerPanel.js: построение интерфейса без использования innerHTML (все узлы создаются через createElement, а текст передается через textContent), динамические границы и шаг ползунка непрозрачности на базе констант LAYER_OPACITY_MIN, LAYER_OPACITY_MAX, LAYER_OPACITY_STEP, атрибут доступности aria-label у кнопки «Только», быстрые кнопки-чипы фильтрации с индикатором aria-pressed, сворачиваемый блок настроек details.layer-manager, централизованное делегирование событий и автоматическое сохранение фокуса клавиатуры при перемещении слоев.
 * Индикаторы панели инструментов тулбара: разделение счетчиков событий и категорий исключает составную форму «N из M». Индикатор «Событий:» отображает строго одиночное число отфильтрованных видимых событий. Индикатор «Направления:» (div#timeline-directions-wrapper со стилем .timeline-directions-info) скрыт по умолчанию (hidden) и отображает «k из n» по данным countVisibleLayers только при активности фильтра (isCategoryFilterActive). При скрытии всех категорий (getCategoryRequest().shouldRequest === false) индикатор статуса выводит «Все направления скрыты» цветом var(--text-secondary), предупреждение об усечении скрывается, а сетевые запросы к API полностью блокируются.
 
-### 10. Соглашение шкалы в UTC, системные часы и маркер текущего момента
+### 10. Фильтр по странам
+
+* Справочник стран: 195 государств-членов ООН и специальный код XA («Древний мир / вне современных границ»), итого 196 кодов. Единый серверный источник — перечисление EventCountry, клиентское зеркало — frontend/js/timeline/countries.js. Основные константы: DEFAULT_COUNTRY_CODE = 'RU', ANCIENT_COUNTRY_CODE = 'XA', MAX_COUNTRY_FILTER_ITEMS.
+* Хранение и индексация: множественная привязка исторических событий к странам реализована через массив country_codes в PostgreSQL 18 с GIN-индексом для быстрой фильтрации по пересечению массивов.
+* Режим «Весь мир»: при выборе режима «Весь мир» на клиенте параметр countries полностью исключается из query-строки API (getCountryRequest() возвращает []), и сервер возвращает события без ограничения по странам.
+* Логика пересечения фильтров: фильтр по странам комбинируется с фильтрами categories и ranks через логическое «И» (AND), а внутри списка стран действует логическое «ИЛИ» (OR / пересечение массивов &&).
+* Строгий верхний регистр в API: эндпоинты REST API принимают коды стран строго в верхнем регистре (например, ?countries=RU&countries=XA). Передача пустой строки, нижнего регистра или неизвестного кода отклоняется со статусом HTTP 422 Unprocessable Content.
+* Поведение UI и кэширования: при создании события по умолчанию выбрано ['RU'], запрещено снятие последней выбранной страны в пикере (countryPicker.js) и в панели фильтра (countryPanel.js). Канонический ключ кэша хранилища eventStore.js включает сегмент стран: ranks:...|categories:...|countries:....
+
+### 11. Соглашение шкалы в UTC, системные часы и маркер текущего момента
 
 * Архитектурное соглашение единого времени: временная координатная сетка таймлайна, календарное разложение секунд Unix и положение вертикальной линии маркера «Сейчас» рассчитываются строго в шкале UTC.
 * Назначение компонента clock.js: вывод локального гражданского времени пользователя со смещением относительно UTC (formatUtcOffset), формирование атрибута datetime элемента time в стандарте ISO 8601 и всплывающей подсказки title с пояснением времени в UTC.
@@ -358,7 +383,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 * Энергосбережение: интеграция с Page Visibility API останавливает планирование таймера при переходе вкладки в фоновый режим (visibilityState === 'hidden') и немедленно актуализирует отображение времени и маркер при возврате фокуса.
 * Оптимизация обновления маркера «Сейчас»: вызов timelineController.refreshNowMarker() запрашивает перерисовку кадра Canvas по секундным тикам только в том случае, если текущий физический масштаб не превышает NOW_MARKER_REFRESH_MAX_SPP = 60 с/пкс (1 минута на пиксель) и маркер находится в видимой области экрана с запасом 20 пикселей. На обзорных масштабах секундное смещение маркера составляет доли пикселя, и холостые перерисовки холста блокируются.
 
-### 11. Безопасное подмножество разметки Markdown
+### 12. Безопасное подмножество разметки Markdown
 
 Архитектурный принцип полного отказа от innerHTML: клиентский рендерер не генерирует HTML-строки и полностью исключает использование сторонних библиотек (marked, markdown-it, DOMPurify). Собственный синтаксический анализатор parser.js строит промежуточное абстрактное синтаксическое дерево (AST), из которого DOM-узлы создаются программно через вызовы document.createElement, document.createTextNode и textContent в renderer.js.
 
@@ -390,10 +415,10 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 
 Функция parseInline реализует двухпроходный строчный разбор со строгой гарантией линейной сложности O(N) и абсолютной устойчивостью к атакам типа ReDoS:
 
-1. Первый проход (токенизация): текст сканируется линейно от начала до конца за один проход. Изолируются блоки инлайн-кода в обратных кавычках, внешние ссылки [текст](url) и изображения ![alt](url) с кэшированием позиций закрывающих скобок. Непрерывные серии одинаковых маркеров (*, _, ~) группируются в одиночные узлы разделителей с однократным расчетом длины runLength, окружающих символов и флагов canOpen и canClose по правилам флангинга CommonMark 0.31.2 (с поддержкой категорий пунктуации и пробелов Unicode).
+1. Первый проход (токенизация): текст сканируется линейно от начала до конца за один проход. Изолируются блоки инлайн-кода в обратных кавычках, внешние ссылки [текст](https://www.google.com/search?q=url) и изображения  с кэшированием позиций закрывающих скобок. Непрерывные серии одинаковых маркеров (*, _, ~) группируются в одиночные узлы разделителей с однократным расчетом длины runLength, окружающих символов и флагов canOpen и canClose по правилам флангинга CommonMark 0.31.2 (с поддержкой категорий пунктуации и пробелов Unicode).
 2. Запрет внутрисловных подчеркиваний: для символа _ внутрисловное открытие и закрытие жестко блокируется на первом проходе (canOpen требует отсутствия rightFlanking либо наличия пунктуации перед серией; canClose требует отсутствия leftFlanking либо наличия пунктуации после серии). Строки вида snake_case_name, table_v2__item, foo___bar___baz и параметр_1_тест остаются сплошным текстом.
 3. Правило для звездочек и чисел: разделители на базе звездочек требуют левофлангового открывающего маркера и правофлангового закрывающего маркера. Конструкции 2 * 3 * 4, 5 * 10 = 50 и foo * остаются обычным текстом, что предотвращает сбои математических выражений. Внутрисловное выделение звездочками разрешено спецификацией, поэтому плотная запись 2*3*4 и foo*bar*baz трактуется как курсив для центрального элемента.
-4. Регламент обработки изображений Markdown: синтаксическая конструкция ![alt](url) преобразуется в стандартный узел ссылки link с текстом alt и адресом url без паразитного вывода восклицательного знака !. Это гарантирует отсутствие артефактов в виде висячего знака ! перед текстом ссылки, сохраняет возможность перехода к графическому материалу и строго соблюдает директивы Content Security Policy платформы.
+4. Регламент обработки изображений Markdown: синтаксическая конструкция  преобразуется в стандартный узел ссылки link с текстом alt и адресом url без паразитного вывода восклицательного знака !. Это гарантирует отсутствие артефактов в виде висячего знака ! перед текстом ссылки, сохраняет возможность перехода к графическому материалу и строго соблюдает директивы Content Security Policy платформы.
 5. Второй проход (сопоставление разделителей): разделители связываются в двусвязный список узлов и обрабатываются с использованием стека открывающих серий openerStack и таблицы нижних границ openers_bottom. Для каждого символа (*, _, ~) и остатка длины по модулю 3 таблица отсекает заведомо несовместимые открывающие серии, что математически гарантирует линейную сложность O(N) в худшем случае при любых объемах непарных маркеров.
 6. Обработка зачеркивания: серии двойных тильд (~~текст~~) обрабатываются единым стеком разделителей с поглощением ровно по 2 символа (use = 2) и формированием узла strikethrough.
 7. Ограничение глубины строчного форматирования: константа MAX_INLINE_DEPTH = 6 экспортируется из parser.js и ограничивает максимальную глубину цепочки вложенных узлов strong, emphasis и strikethrough. Форматирование седьмого и более глубоких уровней итеративно разворачивается в плоский текст функцией applyInlineDepthLimit, что защищает стек вызовов и рендерер DOM от переполнения (RangeError).
@@ -407,7 +432,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 * В консоль разработчика отправляется предупреждение console.warn, содержащее только системное имя ошибки (error.name) без передачи текста описания, что исключает утечку персональных или конфиденциальных данных пользователя в логи.
 * В панели деталей сбой рендеринга описания не блокирует дальнейший поток исполнения: последующие шаги отображения источника данных, мультимедийных вложений и списка дочерних событий выполняются в штатном режиме.
 
-### 12. Политика безопасности внешних гиперссылок (linkPolicy)
+### 13. Политика безопасности внешних гиперссылок (linkPolicy)
 
 Модуль linkPolicy.js реализует строгую валидацию, санитизацию и генерацию безопасных атрибутов гиперссылок на базе стандарта WHATWG URL.
 
@@ -429,14 +454,14 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 * rel="noopener noreferrer nofollow ugc" для изоляции контекста window.opener, предотвращения утечки реферера и разметки пользовательского контента.
 * При обнаружении недопустимой или опасной схемы тег a не создается; содержимое ссылки нейтрализуется в безопасный элемент span с классом markdown-unsafe-link.
 
-### 13. Реестр доверенных медиа-провайдеров и спецификация встраивания
+### 14. Реестр доверенных медиа-провайдеров и спецификация встраивания
 
 Единый первоисточник истины для доверенных доменов: словари MEDIA_HOSTS_BY_PROVIDER (входные домены для распознавания сервиса), MEDIA_EMBED_HOSTS_BY_PROVIDER (целевые домены для iframe-встраивания) и MEDIA_CANONICAL_EMBED_HOST_BY_PROVIDER (канонические хосты плееров) в модуле app/core/constants.py, а также их клиентские зеркала MEDIA_HOSTS_BY_PROVIDER и CANONICAL_EMBED_HOST_BY_PROVIDER в frontend/js/media/providers.js. Паритет серверных и клиентских структур данных непрерывно валидируется автоматическими тестами относительно эталонной фикстуры tests/fixtures/media_hosts_registry.json.
 
 Спецификация для YouTube:
 
-* Разрешенные домены: youtube.com, www.youtube.com, m.youtube.com, youtu.be, youtube-nocookie.com, www.youtube-nocookie.com.
-* Канонический адрес встраивания: https://www.youtube-nocookie.com/embed/{video_id}.
+* Разрешенные домены: youtube.com, [www.youtube.com](https://www.google.com/search?q=https%3A%2F%2Fwww.youtube.com), m.youtube.com, youtu.be, youtube-nocookie.com, [www.youtube-nocookie.com](https://www.youtube-nocookie.com).
+* Канонический адрес встраивания: [https://www.youtube-nocookie.com/embed/](https://www.youtube-nocookie.com/embed/){video_id}.
 * Идентификатор контента: строго 11 ASCII-символов из набора ^[a-zA-Z0-9_-]{11}$.
 * Поддерживаемые форматы URL: стандартный /watch?v={id}, короткие ссылки youtu.be/{id}, встраивание /embed/{id}, вертикальные ролики /shorts/{id}.
 * Атрибуты песочницы: sandbox="allow-scripts allow-same-origin allow-presentation".
@@ -445,7 +470,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 Спецификация для Rutube:
 
 * Разрешенные домены: rutube.ru, www.rutube.ru.
-* Канонический адрес встраивания: https://rutube.ru/play/embed/{video_id} (строго хост rutube.ru без префикса www).
+* Канонический адрес встраивания: [suspicious link removed]{video_id} (строго хост rutube.ru без префикса www).
 * Идентификатор контента: ровно 32 шестнадцатеричных символа в нижнем регистре ^[a-f0-9]{32}$.
 * Поддерживаемые форматы URL: /video/{id}/ и /play/embed/{id}.
 * Атрибуты песочницы: sandbox="allow-scripts allow-same-origin allow-presentation".
@@ -453,18 +478,18 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 
 Спецификация для VK Video:
 
-* Разрешенные входные домены: vk.com, www.vk.com, vk.ru, www.vk.ru, vkvideo.ru, www.vkvideo.ru.
-* Канонический адрес встраивания: строго https://vk.com/video_ext.php?oid={oid}&id={id} на хосте vk.com (с добавлением &hash={hash} при наличии непустого значения хэша).
+* Разрешенные входные домены: vk.com, [www.vk.com](https://www.google.com/search?q=https%3A%2F%2Fwww.vk.com), vk.ru, www.vk.ru, vkvideo.ru, www.vkvideo.ru.
+* Канонический адрес встраивания: строго [suspicious link removed]{oid}&id={id} на хосте vk.com (с добавлением &hash={hash} при наличии непустого значения хэша).
 * Идентификаторы: параметр oid (целое число сообщества или пользователя, допускается отрицательное) ^-?\d+$, параметр id (положительное целое число видеозаписи) ^\d+$, опциональный параметр hash (пустой или отсутствующий параметр допустим; при наличии непустого значения оно валидируется шаблоном ^[a-zA-Z0-9_-]+$).
-* Поддерживаемые форматы URL: стандартные видео /video{oid}_{id}, клипы /clip{oid}_{id}, адресные формы с параметром z (/video?z=video{oid}_{id}, /clip?z=clip{oid}_{id}) и прямые плеер-виджеты /video_ext.php?oid={oid}&id={id}.
+* Поддерживаемые форматы URL: стандартные видео /video{oid}*{id}, клипы /clip{oid}*{id}, адресные формы с параметром z (/video?z=video{oid}*{id}, /clip?z=clip{oid}*{id}) и прямые плеер-виджеты /video_ext.php?oid={oid}&id={id}.
 * Атрибуты песочницы: sandbox="allow-scripts allow-same-origin allow-presentation".
 * Атрибуты разрешений: allow="autoplay; encrypted-media; fullscreen; picture-in-picture; screen-wake-lock".
 
 Спецификация для Яндекс.Музыки:
 
 * Разрешенные домены: music.yandex.ru, www.music.yandex.ru.
-* Плеер для трека: https://music.yandex.ru/iframe/#track/{track_id}/{album_id} при формате /album/{album_id}/track/{track_id}.
-* Плеер для альбома: https://music.yandex.ru/iframe/#album/{album_id} при формате /album/{album_id}.
+* Плеер для трека: [https://music.yandex.ru/iframe/#track/](https://www.google.com/search?q=https://music.yandex.ru/iframe/%23track/){track_id}/{album_id} при формате /album/{album_id}/track/{track_id}.
+* Плеер для альбома: [https://music.yandex.ru/iframe/#album/](https://www.google.com/search?q=https://music.yandex.ru/iframe/%23album/){album_id} при формате /album/{album_id}.
 * Идентификаторы: параметры track_id и album_id обязаны состоять строго из цифр ^\d+$. Классифицируется как тип audio.
 * Атрибуты песочницы: sandbox="allow-scripts allow-same-origin allow-presentation".
 * Атрибуты разрешений: allow="clipboard-write".
@@ -483,7 +508,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 * Запрет нестандартных портов: сетевые адреса с явно указанными портами (например, :8443, :8080) отклоняются.
 * Безопасность песочницы: токены allow-top-navigation и allow-top-navigation-by-user-activation категорически исключены из атрибутов sandbox.
 
-### 14. Политика защиты контента (Content Security Policy)
+### 15. Политика защиты контента (Content Security Policy)
 
 Промежуточный слой SecurityHeadersMiddleware в app/middleware/security_headers.py внедряет заголовки безопасности HTTP и динамическую политику CSP ко всем ответам сервера.
 
@@ -497,7 +522,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 * object-src 'none' — полный запрет устаревших плагинов Flash, Java, ActiveX.
 * base-uri 'self' — ограничение корневого адреса документа собственным доменом.
 * frame-ancestors 'none' — полный запрет встраивания интерфейса приложения во внешние фреймы (защита от кликджекинга, дублирует X-Frame-Options: DENY).
-* frame-src 'self' https://{host} — строго точные адреса хостов встраивания без wildcard-масок из MEDIA_EMBED_HOSTS_BY_PROVIDER (youtube-nocookie.com, www.youtube-nocookie.com, rutube.ru, vk.com, music.yandex.ru).
+* frame-src 'self' https://{host} — строго точные адреса хостов встраивания без wildcard-масок из MEDIA_EMBED_HOSTS_BY_PROVIDER (youtube-nocookie.com, [www.youtube-nocookie.com](https://www.youtube-nocookie.com), rutube.ru, vk.com, music.yandex.ru).
 
 Изоляция интерактивной документации OpenAPI:
 
@@ -507,7 +532,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 
 * В клиентских представлениях и компонентах устранены прямые атрибуты style="..." в разметке и коде, управление внешним видом переведено на декларативные CSS-классы и переменные палитры.
 
-### 15. Архитектурный регламент: Как добавить нового медиа-провайдера
+### 16. Архитектурный регламент: Как добавить нового медиа-провайдера
 
 Для подключения нового внешнего медиа-сервиса в систему требуется выполнить регламентированные шаги в серверном и клиентском контурах проекта:
 
@@ -515,7 +540,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 
 1. Добавить элемент в перечисление MediaProvider(StrEnum) в app/core/media/parser.py;
 2. Зарегистрировать входные, целевые и канонические домены в словарях MEDIA_HOSTS_BY_PROVIDER, MEDIA_EMBED_HOSTS_BY_PROVIDER и MEDIA_CANONICAL_EMBED_HOST_BY_PROVIDER в app/core/constants.py;
-3. Реализовать функцию разбора _parse_{provider}(parsed, raw_url) в app/core/media/parser.py с валидацией путей, параметров и идентификаторов, вызываемую из parse_media_url;
+3. Реализовать функцию разбора *parse*{provider}(parsed, raw_url) в app/core/media/parser.py с валидацией путей, параметров и идентификаторов, вызываемую из parse_media_url;
 4. Актуализировать эталонный реестр tests/fixtures/media_hosts_registry.json;
 5. Директива CSP frame-src автоматически формируется из MEDIA_EMBED_HOSTS_BY_PROVIDER через DEFAULT_EMBED_ALLOWED_HOSTS без необходимости ручной правки middleware;
 6. Добавить тестовые сценарии в tests/fixtures/media_url_cases.json, tests/unit/test_media_parser.py и tests/unit/test_schemas.py.
@@ -528,7 +553,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 4. Форма создания события create_event.js автоматически использует валидацию через единый вызов resolveMediaUrl;
 5. Актуализировать тесты в tests/js/mediaProviders.test.js, tests/js/resolveMediaUrl.test.js и tests/js/mediaEmbed.dom.test.js.
 
-### 16. Схемы ввода и вывода медиа
+### 17. Схемы ввода и вывода медиа
 
 Входной контракт (Input / Mutation):
 Схемы MediaItem и MediaPayload в app/schemas/media.py. Предназначены для операций создания (POST) и обновления (PATCH). Контролируют типы image, video, audio, link, максимальную длину URL в 2048 символов (MEDIA_URL_MAX_LENGTH), длину подписи в 255 символов (MEDIA_TITLE_MAX_LENGTH), общий размер коллекции до 20 элементов (RootModel[list[MediaItem]] с max_length=20) и запрещают недекларированные поля (extra="forbid"). Модельный валидатор вызывает parse_media_url, сверяет заявленный провайдер с реальным доменом, принудительно перезаписывает embed_url каноническим адресом для видео и аудио и сбрасывает embed_url в null для изображений и ссылок.
@@ -572,7 +597,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 
 Платформа использует двухтокенную гибридную схему управления сессиями:
 
-* access_token: короткоживущий JWT (алгоритм HS256, время жизни по умолчанию 15 минут). Передается клиенту в JSON-ответе при входе, регистрации и обновлении токена, удерживается исключительно в оперативной памяти изолированного клиентского модуля frontend/js/services/session.js и передается в заголовке Authorization: Bearer <token>. Хранение токенов в localStorage, sessionStorage и доступных JavaScript cookie запрещено для защиты от компрометации через XSS.
+* access_token: короткоживущий JWT (алгоритм HS256, время жизни по умолчанию 15 минут). Передается клиенту в JSON-ответе при входе, регистрации и обновлении токена, удерживается исключительно в оперативной памяти изолированного клиентского модуля frontend/js/services/session.js и передается в заголовке Authorization: Bearer . Хранение токенов в localStorage, sessionStorage и доступных JavaScript cookie запрещено для защиты от компрометации через XSS.
 * refresh_token: долгоживущий криптографически случайный непрозрачный токен. Хранится в базе данных PostgreSQL 18 в виде SHA-256 хеша (исходное значение на сервере не сохраняется) и передается браузеру исключительно через cookie с атрибутами HttpOnly, Path=/api/v1/auth, SameSite=Lax (и флагом Secure при работе по HTTPS).
 
 Механизм ротации и защиты от повторного использования (Refresh Token Rotation и Reuse Detection):
@@ -614,6 +639,7 @@ GET /api/v1/events/range?from_date=0&to_date=1000&ranks=century&ranks=year&categ
 
 ```bash
 python -m scripts.create_admin --email admin@example.com --display-name "Администратор"
+
 ```
 
 Особенности работы утилиты:
@@ -647,18 +673,21 @@ python -m scripts.create_admin --email admin@example.com --display-name "Адм�
 
 ```bash
 ruff check .
+
 ```
 
 Проверка соблюдения стандартов форматирования без изменения файлов:
 
 ```bash
 ruff format --check .
+
 ```
 
 Автоматическое форматирование кода в соответствии со стандартами:
 
 ```bash
 ruff format .
+
 ```
 
 ### Контроль чистоты кодовой базы от артефактов цитирования
@@ -673,12 +702,14 @@ ruff format .
 
 ```bash
 npm run lint
+
 ```
 
 Запуск линтера с автоматическим исправлением стилистических расхождений:
 
 ```bash
 npm run lint:fix
+
 ```
 
 > Обязательное требование к коммитам и CI/CD:
@@ -698,6 +729,7 @@ npm run lint:fix
 
 ```bash
 pytest
+
 ```
 
 *(Лог выполнения теста, детали миграций и сводка покрытия автоматически дублируются без ANSI-кодов в файл project_info/pytest_last_run.txt).*
@@ -706,6 +738,7 @@ pytest
 
 ```bash
 pytest --cov-report=html
+
 ```
 
 Просмотр отчета покрытия:
@@ -713,24 +746,27 @@ pytest --cov-report=html
 
 ```text
 htmlcov/index.html
+
 ```
 
 Нормативный порог шлюза качества (Coverage Gate) составляет не менее 80% (текущее достигнутое покрытие серверной кодовой базы составляет 94.63%).
 
 ### Клиентский контур (JavaScript / Vitest)
 
-Обеспечивает модульное тестирование математического ядра таймлайна и клиентской подсистемы аутентификации в изолированной среде Node.js и виртуальных DOM-окружениях happy-dom и jsdom. Валидирует хранилище оперативной сессии (session.test.js), сетевой слой с перехватом HTTP 401 и дедупликацией обновления токена (api.test.js), прикладной сервис аутентификации и BroadcastChannel (auth.test.js), клиентский маршрутизатор и санитизацию внутренних путей (router.dom.test.js), меню пользователя и ролевую видимость навигации (authMenu.dom.test.js), экраны входа и регистрации (login.dom.test.js, register.dom.test.js), личный кабинет заявок (mySubmissions.dom.test.js), календарную арифметику (calendar.test.js), реестр категорий и контраст WCAG (categories.test.js), модель слоев и Web Storage (layers.test.js), компонент часов и Page Visibility API (clock.test.js), DOM-компонент панели слоев (layerPanel.dom.test.js), масштабирование (scale.test.js), модель камеры (viewport.test.js), координатную сетку (ticks.test.js), форматирование дат (format.test.js), маппинг рангов (rankMapping.test.js), расчет окон загрузки (loadWindow.test.js), геометрию маркеров (markers.test.js), хранилище событий (eventStore.test.js), алгоритмы компоновки дорожек (layout.test.js), геометрический хит-тест (hitTest.test.js), реактивное хранилище выбора (selection.test.js), фокусировку камеры (focus.test.js), логику контроллера (controller.test.js), функции форматирования текста редактора (editorActions.test.js), синтаксический анализ Markdown (markdownParser.test.js), безопасный рендерер AST (markdownRenderer.test.js), политику ссылок (linkPolicy.test.js), реестр медиа-провайдеров (mediaProviders.test.js), компонент фасадов встраивания (mediaEmbed.dom.test.js), панель деталей с опцией canProposeEdit (detailPanel.dom.test.js), редактор Markdown (markdownEditor.dom.test.js), клиентский резолвер медиа (resolveMediaUrl.test.js) и форму создания и правки события (createEvent.dom.test.js).
+Обеспечивает модульное тестирование математического ядра таймлайна и клиентской подсистемы аутентификации в изолированной среде Node.js и виртуальных DOM-окружениях happy-dom и jsdom. Валидирует хранилище оперативной сессии (session.test.js), сетевой слой с перехватом HTTP 401 и дедупликацией обновления токена (api.test.js), прикладной сервис аутентификации и BroadcastChannel (auth.test.js), клиентский маршрутизатор и санитизацию внутренних путей (router.dom.test.js), меню пользователя и ролевую видимость навигации (authMenu.dom.test.js), экраны входа и регистрации (login.dom.test.js, register.dom.test.js), личный кабинет заявок (mySubmissions.dom.test.js), календарную арифметику (calendar.test.js), реестр категорий и контраст WCAG (categories.test.js), модель состояния фильтра стран и Web Storage (countryFilter.test.js), панель фильтра стран (countryPanel.dom.test.js), мультиселект выбора стран (countryPicker.dom.test.js), модель слоев и Web Storage (layers.test.js), компонент часов и Page Visibility API (clock.test.js), DOM-компонент панели слоев (layerPanel.dom.test.js), масштабирование (scale.test.js), модель камеры (viewport.test.js), координатную сетку (ticks.test.js), форматирование дат (format.test.js), маппинг рангов (rankMapping.test.js), расчет окон загрузки (loadWindow.test.js), геометрию маркеров (markers.test.js), хранилище событий (eventStore.test.js), алгоритмы компоновки дорожек (layout.test.js), геометрический хит-тест (hitTest.test.js), реактивное хранилище выбора (selection.test.js), фокусировку камеры (focus.test.js), логику контроллера (controller.test.js), функции форматирования текста редактора (editorActions.test.js), синтаксический анализ Markdown (markdownParser.test.js), безопасный рендерер AST (markdownRenderer.test.js), политику ссылок (linkPolicy.test.js), реестр медиа-провайдеров (mediaProviders.test.js), компонент фасадов встраивания (mediaEmbed.dom.test.js), панель деталей с опцией canProposeEdit (detailPanel.dom.test.js), редактор Markdown (markdownEditor.dom.test.js), клиентский резолвер медиа (resolveMediaUrl.test.js) и форму создания и правки события (createEvent.dom.test.js).
 
 Запуск всех модульных тестов клиентского ядра:
 
 ```bash
 npm test
+
 ```
 
 Запуск тестов напрямую через Vitest в режиме разового прогона:
 
 ```bash
 npx vitest run
+
 ```
 
 ### Архитектурная изоляция контуров тестирования
@@ -759,6 +795,7 @@ npx vitest run
 
 ```bash
 python scripts/audit_media_payload.py
+
 ```
 
 ---
@@ -784,6 +821,8 @@ history_timeline/
 │   │   ├── components/   # Переиспользуемые DOM-компоненты пользовательского интерфейса
 │   │   │   ├── authMenu.js       # Компонент меню пользователя и ролевой видимости ссылок в шапке
 │   │   │   ├── clock.js          # Автономный компонент часов с энергосбережением и UTC-подсказкой
+│   │   │   ├── countryPanel.js   # Компактная панель фильтрации стран с режимом «Весь мир» и поиском
+│   │   │   ├── countryPicker.js  # Мультиселект выбора стран для формы создания и правки события
 │   │   │   ├── detailPanel.js    # Компонент боковой панели детализации события с защитой от XSS
 │   │   │   ├── layerPanel.js     # Панель управления слоями, быстрыми фильтрами и прозрачностью
 │   │   │   ├── markdownEditor.js # Текстовый редактор Markdown с панелью действий и предпросмотром
@@ -805,6 +844,8 @@ history_timeline/
 │   │   │   ├── categories.js     # Реестр тематических категорий, нормализация и палитра
 │   │   │   ├── constants.js      # Системные и физические константы шкалы и валидации
 │   │   │   ├── controller.js     # Контроллер пользовательского ввода и интерактивности
+│   │   │   ├── countries.js      # Реестр 196 стран (195 государств ООН и код XA), константы и поиск
+│   │   │   ├── countryFilter.js  # Чистая модель состояния фильтра стран и интеграция с Web Storage
 │   │   │   ├── eventStore.js     # Буферизирующее реактивное хранилище событий
 │   │   │   ├── focus.js          # Позиционирование и адаптивная фокусировка камеры
 │   │   │   ├── format.js         # Форматирование строковых подписей дат и интервалов
@@ -854,6 +895,9 @@ history_timeline/
 │   │   ├── categories.test.js        # Тесты реестра категорий, WCAG-контраста и стилей
 │   │   ├── clock.test.js             # Тесты компонента часов и управления видимостью вкладки
 │   │   ├── controller.test.js        # Тесты интерактивного контроллера
+│   │   ├── countryFilter.test.js     # Модульные тесты модели состояния фильтра стран и Web Storage
+│   │   ├── countryPanel.dom.test.js  # DOM-тесты панели фильтра стран в окружении happy-dom
+│   │   ├── countryPicker.dom.test.js # DOM-тесты мультиселекта стран формы события в happy-dom
 │   │   ├── createEvent.dom.test.js   # DOM-тесты создания и правки исторического события
 │   │   ├── detailPanel.dom.test.js   # DOM-тесты боковой панели деталей и canProposeEdit
 │   │   ├── editorActions.test.js     # Тесты кнопок форматирования и курсора редактора
@@ -905,4 +949,5 @@ history_timeline/
 ├── requirements.txt      # Зависимости среды исполнения (FastAPI, SQLAlchemy, asyncpg и др.)
 ├── requirements-dev.txt  # Зависимости среды разработки и тестирования (pytest, ruff и др.)
 └── vitest.config.js      # Конфигурация тестового раннера Vitest для ES-модулей
+
 ```

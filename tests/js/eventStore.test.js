@@ -613,4 +613,94 @@ describe('eventStore module', () => {
 
         store.destroy();
     });
+
+    it('сбрасывает окно кэша при вызове setRequestFilters и инициирует новый запрос для тех же координат камеры', async () => {
+        const fetchFn = vi.fn().mockResolvedValue([createMockEvent(1, 100)]);
+        const store = createEventStore(fetchFn, vi.fn(), { debounceMs: 50 });
+
+        const vp = createViewportMock(0, 0, 1000);
+        store.requestWindow(vp, ['century'], []);
+        await vi.advanceTimersByTimeAsync(50);
+
+        expect(fetchFn).toHaveBeenCalledTimes(1);
+        expect(store.getState().loadedWindow).not.toBeNull();
+
+        store.setRequestFilters({ countries: ['RU'] });
+        expect(store.getState().loadedWindow).toBeNull();
+
+        store.requestWindow(vp, ['century'], []);
+        await vi.advanceTimersByTimeAsync(50);
+
+        expect(fetchFn).toHaveBeenCalledTimes(2);
+
+        store.destroy();
+    });
+
+    it('прерывает активный запрос через AbortController при вызове setRequestFilters без перехода в статус error', async () => {
+        let firstSignal = null;
+        const fetchFn = vi.fn().mockImplementation((_from, _to, _cat, _rnk, _sk, _lim, signal) => {
+            if (firstSignal === null) {
+                firstSignal = signal;
+            }
+            return new Promise(() => {});
+        });
+
+        const store = createEventStore(fetchFn, vi.fn(), { debounceMs: 20 });
+
+        store.requestWindow(createViewportMock(0, 0, 100), ['century'], []);
+        await vi.advanceTimersByTimeAsync(20);
+
+        expect(firstSignal).not.toBeNull();
+        expect(firstSignal.aborted).toBe(false);
+
+        store.setRequestFilters({ countries: ['XA'] });
+
+        expect(firstSignal.aborted).toBe(true);
+        expect(store.getState().status).not.toBe('error');
+        expect(store.getState().error).toBeNull();
+
+        store.destroy();
+    });
+
+    it('отбрасывает устаревшие ответы, пришедшие после смены фильтров через setRequestFilters', async () => {
+        let resolveFirst;
+        let resolveSecond;
+
+        const firstPromise = new Promise((resolve) => {
+            resolveFirst = resolve;
+        });
+        const secondPromise = new Promise((resolve) => {
+            resolveSecond = resolve;
+        });
+
+        let callCount = 0;
+        const fetchFn = vi.fn().mockImplementation(() => {
+            callCount++;
+            return callCount === 1 ? firstPromise : secondPromise;
+        });
+
+        const store = createEventStore(fetchFn, vi.fn(), { debounceMs: 20 });
+        const vp = createViewportMock(0, 0, 100);
+
+        store.requestWindow(vp, ['century'], []);
+        await vi.advanceTimersByTimeAsync(20);
+
+        store.setRequestFilters({ countries: ['DE'] });
+
+        store.requestWindow(vp, ['century'], []);
+        await vi.advanceTimersByTimeAsync(20);
+
+        const freshEvent = createMockEvent(2, 50, null, 'science', 'year', 'approved', 'Актуальное событие');
+        resolveSecond([freshEvent]);
+        await vi.advanceTimersByTimeAsync(0);
+
+        const staleEvent = createMockEvent(1, 50, null, 'science', 'year', 'approved', 'Устаревшее событие');
+        resolveFirst([staleEvent]);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(store.getState().events).toEqual([freshEvent]);
+        expect(store.getState().events.map((e) => e.id)).toEqual([2]);
+
+        store.destroy();
+    });
 });

@@ -2,8 +2,8 @@
  * Контроллер интерактивного взаимодействия с временной осью таймлайна.
  * Связывает чистую модель состояния камеры (viewport.js), графический конвейер (renderer.js),
  * хранилище событий (eventStore.js), хранилище выбора (selection.js), расчет раскладки (layout.js),
- * модель управления слоями (layers.js), геометрический хит-тест (hitTest.js),
- * фокусировку камеры (focus.js) и обработку пользовательского ввода.
+ * модель управления слоями (layers.js), модель фильтра стран (countryFilter.js),
+ * геометрический хит-тест (hitTest.js), фокусировку камеры (focus.js) и обработку пользовательского ввода.
  *
  * АРХИТЕКТУРНЫЕ ПРИНЦИПЫ:
  * 1. Изоляция ответственности: контроллер не выполняет самостоятельных геометрических вычислений,
@@ -59,6 +59,36 @@ import {
     planLayerStateTransition,
     getCategoryRequest,
 } from './layers.js';
+import { normalizeCountryFilterState, getCountryRequest } from './countryFilter.js';
+
+/**
+ * Проверяет структурную эквивалентность двух нормализованных объектов состояния фильтра стран.
+ * Сравнивает режим фильтрации и поэлементное совпадение канонического массива кодов.
+ *
+ * @param {{ mode: string, selected: ReadonlyArray<string> }|null|undefined} prevState Текущее состояние фильтра стран.
+ * @param {{ mode: string, selected: ReadonlyArray<string> }|null|undefined} nextState Новое нормализованное состояние фильтра стран.
+ * @returns {boolean} True, если состояния идентичны по режиму и списку выбранных кодов.
+ */
+function areCountryStatesEqual(prevState, nextState) {
+    if (!prevState || !nextState) {
+        return false;
+    }
+
+    if (
+        prevState.mode !== nextState.mode ||
+        prevState.selected.length !== nextState.selected.length
+    ) {
+        return false;
+    }
+
+    for (let i = 0; i < prevState.selected.length; i++) {
+        if (prevState.selected[i] !== nextState.selected[i]) {
+            return false;
+        }
+    }
+
+    return true;
+}
 
 /**
  * Вычисление дискретного приращения логарифмического индекса масштаба по направлению прокрутки колеса мыши.
@@ -116,6 +146,7 @@ export function normalizeWheelDelta(event) {
  *   fetchEventByIdFn?: Function,
  *   fetchChildrenFn?: Function,
  *   layerState?: Object,
+ *   countryState?: Object,
  *   storeOptions?: Object,
  *   selectionOptions?: Object,
  *   hitTolerance?: number
@@ -129,6 +160,8 @@ export function normalizeWheelDelta(event) {
  *   getLayout: () => Object | null,
  *   getLayerState: () => Object,
  *   setLayerState: (next: Object) => void,
+ *   getCountryState: () => Object,
+ *   setCountryState: (nextState: Object) => void,
  *   refreshNowMarker: () => void,
  *   selectEvent: (id: number) => Promise<void>,
  *   clearSelection: () => void,
@@ -152,9 +185,10 @@ export function createTimelineController(
     const initialHeight = containerElement.clientHeight || TIMELINE_CANVAS_HEIGHT_PX;
     let state = getDefaultViewportState(initialWidth, initialHeight);
 
-    // 2. Инициализация модели слоев категорий и карты приоритетов
+    // 2. Инициализация модели слоев категорий, карты приоритетов и фильтра стран
     let layerState = normalizeLayerState(options.layerState);
     let layerPriority = buildLayerPriority(layerState);
+    let countryState = normalizeCountryFilterState(options.countryState);
 
     // 3. Инициализация изолированного рендерера Canvas 2D и передача конфигурации слоев
     const renderer = createTimelineRenderer(canvasElement);
@@ -269,8 +303,9 @@ export function createTimelineController(
     lastStoreState = store.getState();
 
     /**
-     * Вычисляет активный уровень лестницы сетки, определяет набор запрашиваемых рангов
-     * и фильтр категорий из модели слоев, после чего передает задачу загрузки данных в хранилище.
+     * Вычисляет активный уровень лестницы сетки, определяет набор запрашиваемых рангов,
+     * фильтр категорий из модели слоев и фильтр стран, после чего передает задачу загрузки
+     * данных в хранилище событий.
      */
     function requestEventsForCurrentState() {
         const categoryRequest = getCategoryRequest(layerState);
@@ -278,9 +313,15 @@ export function createTimelineController(
             return;
         }
 
+        const countryRequest = getCountryRequest(countryState);
         const activeLevel = getActiveLadderLevel(state);
         const activeRanks = getRanksForUnit(activeLevel.unit);
-        store.requestWindow(state, activeRanks, categoryRequest.categories);
+        store.requestWindow(
+            state,
+            activeRanks,
+            categoryRequest.categories,
+            countryRequest.countries
+        );
     }
 
     // Первичный расчет раскладки, отрисовка координатной сетки и запрос событий
@@ -383,6 +424,45 @@ export function createTimelineController(
      */
     function getLayerState() {
         return layerState;
+    }
+
+    /**
+     * Обновление состояния фильтра стран с нормализацией, проверкой эквивалентности
+     * и соблюдением блокировки сетевых запросов при скрытии всех категорий слоев.
+     *
+     * @param {Object} nextState Новое состояние фильтра стран.
+     */
+    function setCountryState(nextState) {
+        if (!countryState) {
+            return;
+        }
+
+        const normalized = normalizeCountryFilterState(nextState);
+        if (areCountryStatesEqual(countryState, normalized)) {
+            return;
+        }
+
+        countryState = normalized;
+
+        const categoryRequest = getCategoryRequest(layerState);
+        if (!categoryRequest.shouldRequest) {
+            return;
+        }
+
+        const countryRequest = getCountryRequest(countryState);
+        store.setRequestFilters({
+            categories: categoryRequest.categories,
+            countries: countryRequest.countries,
+        });
+    }
+
+    /**
+     * Получение текущего актуального состояния фильтра стран.
+     *
+     * @returns {Object} Замороженный объект состояния фильтра стран.
+     */
+    function getCountryState() {
+        return countryState;
     }
 
     /**
@@ -741,6 +821,7 @@ export function createTimelineController(
         pointerDownPos = null;
         layerState = null;
         layerPriority = null;
+        countryState = null;
 
         // 4. Уничтожение подсистемы рендеринга
         renderer.destroy();
@@ -810,6 +891,18 @@ export function createTimelineController(
          * @param {Object} next
          */
         setLayerState,
+
+        /**
+         * Получение текущего состояния фильтра стран.
+         * @returns {Object}
+         */
+        getCountryState,
+
+        /**
+         * Установка нового состояния фильтра стран с проверкой эквивалентности и обновлением выборки.
+         * @param {Object} nextState
+         */
+        setCountryState,
 
         /**
          * Оптимизированное обновление положения линии текущего времени.

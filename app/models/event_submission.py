@@ -5,7 +5,7 @@ ORM-модель буферной таблицы теневых копий со�
 """
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 
 from sqlalchemy import (
     BIGINT,
@@ -19,17 +19,27 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.constants import TIMELINE_MAX_TIMESTAMP, TIMELINE_MIN_TIMESTAMP
+from app.core.constants import (
+    COUNTRY_CODE_LENGTH,
+    DEFAULT_COUNTRY_CODE,
+    MAX_EVENT_COUNTRIES,
+    TIMELINE_MAX_TIMESTAMP,
+    TIMELINE_MIN_TIMESTAMP,
+)
 from app.core.enums import (
     CalendarSystem,
+    EventCountry,
     EventRank,
     SubmissionOperation,
     SubmissionStatus,
 )
 from app.models.base import Base
+
+# Строковый перечень разрешенных кодов стран из перечисления EventCountry для SQL-выражений CHECK
+_ALLOWED_COUNTRIES_SQL: Final[str] = ", ".join(f"'{country.value}'" for country in EventCountry)
 
 
 class EventSubmission(Base):
@@ -41,7 +51,7 @@ class EventSubmission(Base):
     - Разделение операций создания нового события (create) и правки существующего (update).
     - Оптимистическую блокировку при правках через фиксацию метки версии base_updated_at.
     - Защиту от дублирующих ожидающих правок одного события от одного автора через частичный индекс.
-    - Проверку реляционных инвариантов дат, рангов, календарных систем и структуры JSONB-медиа.
+    - Проверку реляционных инвариантов дат, рангов, календарных систем, стран и структуры JSONB-медиа.
     - Полный отказ от ORM-связей relationship для исключения ленивых загрузок в asyncpg.
     """
 
@@ -124,6 +134,18 @@ class EventSubmission(Base):
         CheckConstraint(
             "media_payload IS NULL OR jsonb_typeof(media_payload) = 'array'",
             name="ck_event_submissions_media_payload_is_array",
+        ),
+        # Контроль размерности, допустимого объема (от 1 до 200) и отсутствия NULL-элементов в country_codes
+        CheckConstraint(
+            f"cardinality(country_codes) BETWEEN 1 AND {MAX_EVENT_COUNTRIES} "
+            "AND array_ndims(country_codes) = 1 "
+            f"AND array_position(country_codes, NULL::varchar({COUNTRY_CODE_LENGTH})) IS NULL",
+            name="ck_event_submissions_country_codes_bounds",
+        ),
+        # Контроль принадлежности всех кодов в массиве country_codes справочнику EventCountry
+        CheckConstraint(
+            f"country_codes <@ ARRAY[{_ALLOWED_COUNTRIES_SQL}]::varchar({COUNTRY_CODE_LENGTH})[]",
+            name="ck_event_submissions_country_codes_allowed",
         ),
         # Индекс для очереди модерации по статусу и времени поступления заявки
         Index(
@@ -261,6 +283,14 @@ class EventSubmission(Base):
     category: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
+    )
+
+    # Предлагаемый массив двухбуквенных кодов стран ISO 3166-1 alpha-2 (или условного кода XA),
+    # к которым относится историческое событие (по умолчанию ['RU'])
+    country_codes: Mapped[list[str]] = mapped_column(
+        ARRAY(String(COUNTRY_CODE_LENGTH)),
+        nullable=False,
+        server_default=text(f"'{{{DEFAULT_COUNTRY_CODE}}}'::character varying[]"),
     )
 
     # Предлагаемый уровень детализации (ранг масштаба) события

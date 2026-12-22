@@ -17,12 +17,28 @@ from pydantic import (
 )
 
 from app.core.constants import (
+    DEFAULT_COUNTRY_CODE,
     EVENT_DESCRIPTION_MAX_LENGTH,
+    MAX_EVENT_COUNTRIES,
     TIMELINE_MAX_TIMESTAMP,
     TIMELINE_MIN_TIMESTAMP,
 )
-from app.core.enums import CalendarSystem, EventCategory, EventRank, EventStatus
+from app.core.enums import (
+    CalendarSystem,
+    EventCategory,
+    EventCountry,
+    EventRank,
+    EventStatus,
+)
 from app.schemas.media import MediaPayload, MediaPayloadOut
+
+
+def _canonicalize_country_codes(codes: list[EventCountry]) -> list[EventCountry]:
+    """
+    Удаляет дубликаты кодов стран и сортирует список в детерминированном
+    алфавитном порядке ASCII по строковому значению перечисления EventCountry.
+    """
+    return sorted(set(codes), key=lambda code: code.value)
 
 
 class EventCreate(BaseModel):
@@ -65,6 +81,14 @@ class EventCreate(BaseModel):
         description="Категория события",
     )
 
+    # Список кодов стран события по ISO 3166-1 alpha-2 или XA
+    country_codes: list[EventCountry] = Field(
+        default_factory=lambda: [EventCountry(DEFAULT_COUNTRY_CODE)],
+        min_length=1,
+        max_length=MAX_EVENT_COUNTRIES,
+        description="Список кодов стран события по ISO 3166-1 alpha-2 или XA (по умолчанию ['RU'])",
+    )
+
     # Уровень детализации временной шкалы, на котором событие становится видимым
     rank: EventRank = Field(
         default=EventRank.YEAR,
@@ -97,6 +121,15 @@ class EventCreate(BaseModel):
 
     # Запрет передачи любых нерегламентированных полей в теле запроса
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("country_codes", mode="after")
+    @classmethod
+    def canonicalize_country_codes(cls, value: list[EventCountry]) -> list[EventCountry]:
+        """
+        Приводит массив кодов стран к каноническому виду: исключает дубликаты
+        и упорядочивает элементы по возрастанию строкового кода ASCII.
+        """
+        return _canonicalize_country_codes(value)
 
     @model_validator(mode="after")
     def validate_date_boundaries_and_order(self) -> EventCreate:
@@ -139,6 +172,7 @@ class EventUpdate(BaseModel):
         "title",
         "start_date",
         "category",
+        "country_codes",
         "rank",
         "calendar_system",
     }
@@ -176,6 +210,14 @@ class EventUpdate(BaseModel):
         description="Категория события",
     )
 
+    # Опциональное обновление списка кодов стран события
+    country_codes: list[EventCountry] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=MAX_EVENT_COUNTRIES,
+        description="Список кодов стран события по ISO 3166-1 alpha-2 или XA",
+    )
+
     # Опциональное обновление ранга детализации
     rank: EventRank | None = Field(
         default=None,
@@ -208,6 +250,20 @@ class EventUpdate(BaseModel):
 
     # Запрет передачи неизвестных полей при обновлении
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("country_codes", mode="after")
+    @classmethod
+    def canonicalize_country_codes(
+        cls,
+        value: list[EventCountry] | None,
+    ) -> list[EventCountry] | None:
+        """
+        Приводит переданный массив кодов стран к каноническому виду без дубликатов
+        и с детерминированной сортировкой по ASCII.
+        """
+        if value is None:
+            return None
+        return _canonicalize_country_codes(value)
 
     @model_validator(mode="after")
     def validate_patch_rules(self) -> EventUpdate:
@@ -304,6 +360,12 @@ class EventResponse(BaseModel):
             "Тематическая категория события. Значение переносится из колонки "
             "events.category без ограничения перечислением для поддержки пользовательских категорий."
         ),
+    )
+
+    # Список кодов стран события по ISO 3166-1 alpha-2 или XA
+    country_codes: list[EventCountry] = Field(
+        ...,
+        description="Список кодов стран события по ISO 3166-1 alpha-2 или XA",
     )
 
     # Ранг детализации временной шкалы

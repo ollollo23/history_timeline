@@ -3,7 +3,8 @@
 Проверяет контракты EventCreate, EventUpdate, EventResponse,
 EventRangeResponse, EventChildrenPage, MediaItem, MediaPayload,
 MediaItemOut, MediaPayloadOut, HealthResponse, RegisterRequest,
-LoginRequest, EventEditProposal и SubmissionCreate без обращения к базе данных.
+LoginRequest, EventEditProposal, SubmissionCreate и SubmissionResponse
+без обращения к базе данных.
 """
 
 from datetime import UTC, datetime
@@ -12,10 +13,12 @@ import pytest
 from pydantic import ValidationError
 
 from app.core.constants import (
+    DEFAULT_COUNTRY_CODE,
     DISPLAY_NAME_MAX_LENGTH,
     DISPLAY_NAME_MIN_LENGTH,
     EMAIL_MAX_LENGTH,
     EVENT_DESCRIPTION_MAX_LENGTH,
+    MAX_EVENT_COUNTRIES,
     MEDIA_TITLE_MAX_LENGTH,
     MEDIA_URL_MAX_LENGTH,
     PASSWORD_MAX_LENGTH,
@@ -23,7 +26,13 @@ from app.core.constants import (
     TIMELINE_MAX_TIMESTAMP,
     TIMELINE_MIN_TIMESTAMP,
 )
-from app.core.enums import CalendarSystem, EventCategory, EventRank, EventStatus
+from app.core.enums import (
+    CalendarSystem,
+    EventCategory,
+    EventCountry,
+    EventRank,
+    EventStatus,
+)
 from app.models.event import Event
 from app.schemas.auth import LoginRequest, RegisterRequest
 from app.schemas.event import (
@@ -40,7 +49,11 @@ from app.schemas.media import (
     MediaPayload,
     MediaPayloadOut,
 )
-from app.schemas.submission import EventEditProposal, SubmissionCreate
+from app.schemas.submission import (
+    EventEditProposal,
+    SubmissionCreate,
+    SubmissionResponse,
+)
 
 # --- Тестирование схемы создания события EventCreate ---
 
@@ -65,6 +78,7 @@ def test_event_create_success() -> None:
     assert event.category == EventCategory.SCIENCE
 
     # Проверка значений по умолчанию согласно контракту платформы
+    assert event.country_codes == [EventCountry.RU]
     assert event.rank == EventRank.YEAR
     assert event.calendar_system == CalendarSystem.GREGORIAN_PROLEPTIC
     assert event.end_date is None
@@ -194,6 +208,95 @@ def test_event_create_description_boundary() -> None:
     assert event_empty.description == ""
 
 
+@pytest.mark.unit
+def test_event_create_country_codes_canonicalization_and_ancient_code() -> None:
+    """
+    Проверка канонизации списка стран в EventCreate: удаление дубликатов,
+    детерминированная сортировка по ASCII, поддержка кода древнего мира XA,
+    принятие граничного количества элементов MAX_EVENT_COUNTRIES и изоляция
+    изменяемого списка по умолчанию между независимыми экземплярами схемы.
+    """
+    # 1. Дедупликация и сортировка по алфавиту ASCII
+    event_pair = EventCreate(
+        title="Двусторонний договор",
+        start_date=1000,
+        category=EventCategory.POLITICS,
+        country_codes=["ES", "RU", "ES"],
+    )
+    assert event_pair.country_codes == [EventCountry.ES, EventCountry.RU]
+
+    event_multi = EventCreate(
+        title="Многостороннее событие и древний мир",
+        start_date=-50000000000,
+        category=EventCategory.CULTURE,
+        country_codes=["RU", "XA", "DE", "RU"],
+    )
+    assert event_multi.country_codes == [
+        EventCountry.DE,
+        EventCountry.RU,
+        EventCountry.XA,
+    ]
+
+    # 2. Принятие условного кода древнего мира XA
+    event_ancient = EventCreate(
+        title="Неолитическая революция",
+        start_date=-250000000000,
+        category=EventCategory.ECONOMY,
+        country_codes=["XA"],
+    )
+    assert event_ancient.country_codes == [EventCountry.XA]
+
+    # 3. Граничный массив длиной ровно MAX_EVENT_COUNTRIES (200) элементов
+    event_max = EventCreate(
+        title="Граничное число элементов стран",
+        start_date=1000,
+        category=EventCategory.SCIENCE,
+        country_codes=["RU"] * MAX_EVENT_COUNTRIES,
+    )
+    assert event_max.country_codes == [EventCountry.RU]
+
+    # 4. Изолированность default_factory между разными экземплярами модели
+    event_first = EventCreate(
+        title="Первое событие по умолчанию",
+        start_date=1000,
+        category=EventCategory.CULTURE,
+    )
+    event_second = EventCreate(
+        title="Второе событие по умолчанию",
+        start_date=2000,
+        category=EventCategory.CULTURE,
+    )
+    event_first.country_codes.append(EventCountry.DE)
+    assert event_second.country_codes == [EventCountry.RU]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "invalid_country_codes",
+    [
+        [],
+        ["ru"],
+        ["Ru"],
+        ["XX"],
+        ["RU"] * (MAX_EVENT_COUNTRIES + 1),
+    ],
+)
+def test_event_create_country_codes_rejects_invalid_inputs(
+    invalid_country_codes: list[str],
+) -> None:
+    """
+    Параметризованная проверка отклонения невалидных списков country_codes в EventCreate:
+    пустого массива, нижнего/смешанного регистра, неизвестного кода и превышения лимита.
+    """
+    with pytest.raises(ValidationError):
+        EventCreate(
+            title="Событие с невалидными странами",
+            start_date=1000,
+            category=EventCategory.POLITICS,
+            country_codes=invalid_country_codes,
+        )
+
+
 # --- Тестирование схемы обновления события EventUpdate ---
 
 
@@ -231,13 +334,14 @@ def test_event_update_clear_end_date_allowed() -> None:
 def test_event_update_non_nullable_fields_composition() -> None:
     """
     Проверка эталонного состава множества NON_NULLABLE_UPDATE_FIELDS.
-    Гарантирует присутствие ровно пяти обязательных непустых полей
+    Гарантирует присутствие ровно шести обязательных непустых полей
     и подтверждает отсутствие атрибута status в перечне.
     """
     expected_fields = {
         "title",
         "start_date",
         "category",
+        "country_codes",
         "rank",
         "calendar_system",
     }
@@ -352,6 +456,39 @@ def test_event_update_description_boundary() -> None:
     assert update_empty.description == ""
 
 
+@pytest.mark.unit
+def test_event_update_country_codes_validation_and_null_forbidden() -> None:
+    """
+    Проверка валидации и канонизации поля country_codes в схеме EventUpdate:
+    удаление дубликатов и сортировка по ASCII, поддержка кода XA, а также
+    отклонение пустого списка, неверного регистра, неизвестного кода,
+    превышения лимита и явного значения None.
+    """
+    # 1. Канонизация списка кодов стран
+    update_canonical = EventUpdate(country_codes=["RU", "ES", "RU"])
+    assert update_canonical.country_codes == [EventCountry.ES, EventCountry.RU]
+
+    # 2. Принятие кода древнего мира XA
+    update_ancient = EventUpdate(country_codes=["XA"])
+    assert update_ancient.country_codes == [EventCountry.XA]
+
+    # 3. Отклонение некорректных списков и превышения размера
+    for invalid_codes in (
+        [],
+        ["ru"],
+        ["XX"],
+        ["RU"] * (MAX_EVENT_COUNTRIES + 1),
+    ):
+        with pytest.raises(ValidationError):
+            EventUpdate(country_codes=invalid_codes)
+
+    # 4. Запрет явной передачи None для обязательной колонки country_codes
+    with pytest.raises(ValidationError) as exc_info:
+        EventUpdate(country_codes=None)
+
+    assert "Поле 'country_codes' не может быть пустым (null)" in str(exc_info.value)
+
+
 # --- Тестирование устойчивости EventResponse и параметров Settings ---
 
 
@@ -371,6 +508,7 @@ def test_event_response_tolerates_oversized_description() -> None:
         "start_date": 1000,
         "end_date": None,
         "category": EventCategory.CULTURE.value,
+        "country_codes": [DEFAULT_COUNTRY_CODE],
         "rank": EventRank.YEAR,
         "parent_id": None,
         "source": None,
@@ -434,6 +572,7 @@ def test_event_response_tolerates_legacy_media_payload() -> None:
         "start_date": 1000,
         "end_date": None,
         "category": EventCategory.CULTURE.value,
+        "country_codes": [DEFAULT_COUNTRY_CODE],
         "rank": EventRank.YEAR,
         "parent_id": None,
         "source": None,
@@ -588,6 +727,7 @@ def test_event_response_tolerates_corrupted_media_payload() -> None:
         "start_date": 1000,
         "end_date": None,
         "category": EventCategory.CULTURE.value,
+        "country_codes": [DEFAULT_COUNTRY_CODE],
         "rank": EventRank.YEAR,
         "parent_id": None,
         "source": None,
@@ -1226,6 +1366,7 @@ def test_event_range_response_defaults_none_collapsed_count_to_zero() -> None:
         start_date=1000,
         end_date=None,
         category=EventCategory.SCIENCE.value,
+        country_codes=[DEFAULT_COUNTRY_CODE],
         rank=EventRank.YEAR.value,
         status=EventStatus.APPROVED.value,
         calendar_system=CalendarSystem.GREGORIAN_PROLEPTIC.value,
@@ -1244,6 +1385,7 @@ def test_event_range_response_defaults_none_collapsed_count_to_zero() -> None:
         "start_date": 1000,
         "end_date": None,
         "category": EventCategory.SCIENCE.value,
+        "country_codes": [DEFAULT_COUNTRY_CODE],
         "rank": EventRank.YEAR,
         "parent_id": None,
         "source": None,
@@ -1272,6 +1414,7 @@ def test_event_range_response_negative_collapsed_count_raises_error() -> None:
         "start_date": 1000,
         "end_date": None,
         "category": EventCategory.SCIENCE.value,
+        "country_codes": [DEFAULT_COUNTRY_CODE],
         "rank": EventRank.YEAR,
         "parent_id": None,
         "source": None,
@@ -1303,6 +1446,7 @@ def test_event_children_page_serialization_and_bounds() -> None:
         "start_date": 1100,
         "end_date": None,
         "category": EventCategory.SCIENCE.value,
+        "country_codes": [DEFAULT_COUNTRY_CODE],
         "rank": EventRank.YEAR,
         "parent_id": 1,
         "source": None,
@@ -1319,6 +1463,7 @@ def test_event_children_page_serialization_and_bounds() -> None:
         "start_date": 1200,
         "end_date": None,
         "category": EventCategory.POLITICS.value,
+        "country_codes": [DEFAULT_COUNTRY_CODE],
         "rank": EventRank.MONTH,
         "parent_id": 1,
         "source": None,
@@ -1747,3 +1892,87 @@ def test_submission_create_inherits_strict_media_payload_validation() -> None:
                     **forbidden_extra,
                 }
             )
+
+
+@pytest.mark.unit
+def test_submission_schemas_country_codes_inheritance_and_response() -> None:
+    """
+    Проверка наследования правил валидации и канонизации country_codes схемами
+    SubmissionCreate и EventEditProposal, а также сериализации поля в SubmissionResponse.
+    """
+    now_utc = datetime.now(UTC)
+
+    # 1. Значение по умолчанию [EventCountry.RU] в SubmissionCreate
+    default_submission = SubmissionCreate(
+        title="Новая заявка со страной по умолчанию",
+        start_date=1000,
+        category=EventCategory.CULTURE,
+    )
+    assert default_submission.country_codes == [EventCountry.RU]
+
+    # 2. Канонизация порядка и дубликатов в SubmissionCreate
+    canonical_submission = SubmissionCreate(
+        title="Международное соглашение",
+        start_date=1000,
+        category=EventCategory.POLITICS,
+        country_codes=["RU", "DE", "RU"],
+    )
+    assert canonical_submission.country_codes == [EventCountry.DE, EventCountry.RU]
+
+    # 3. Отклонение невалидных списков стран в SubmissionCreate
+    for invalid_codes in ([], ["ru"], ["XX"]):
+        with pytest.raises(ValidationError):
+            SubmissionCreate(
+                title="Заявка с ошибкой стран",
+                start_date=1000,
+                category=EventCategory.POLITICS,
+                country_codes=invalid_codes,
+            )
+
+    # 4. Валидная правка только поля country_codes в EventEditProposal с канонизацией
+    proposal_countries = EventEditProposal(
+        base_updated_at=now_utc,
+        country_codes=["XA", "RU", "XA"],
+    )
+    assert proposal_countries.country_codes == [EventCountry.RU, EventCountry.XA]
+
+    # 5. Отклонение явного None и пустого списка в EventEditProposal
+    with pytest.raises(ValidationError):
+        EventEditProposal(
+            base_updated_at=now_utc,
+            country_codes=None,
+        )
+
+    with pytest.raises(ValidationError):
+        EventEditProposal(
+            base_updated_at=now_utc,
+            country_codes=[],
+        )
+
+    # 6. Сериализация поля country_codes в выходной схеме SubmissionResponse
+    submission_response = SubmissionResponse.model_validate(
+        {
+            "id": 42,
+            "operation": "create",
+            "event_id": None,
+            "status": "pending",
+            "base_updated_at": None,
+            "title": "Заявка с несколькими странами",
+            "description": None,
+            "start_date": 1000,
+            "end_date": None,
+            "category": EventCategory.SCIENCE.value,
+            "country_codes": ["DE", "RU"],
+            "rank": EventRank.YEAR,
+            "parent_id": None,
+            "source": None,
+            "calendar_system": CalendarSystem.GREGORIAN_PROLEPTIC,
+            "media_payload": None,
+            "author_id": 7,
+            "review_comment": None,
+            "reviewed_at": None,
+            "created_at": now_utc,
+            "updated_at": now_utc,
+        }
+    )
+    assert submission_response.country_codes == [EventCountry.DE, EventCountry.RU]

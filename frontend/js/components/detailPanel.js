@@ -2,8 +2,8 @@
  * Модуль компонента боковой панели детализации исторического события (Detail Panel).
  * Управляет безопасным рендерингом форматированного описания Markdown,
  * отображением медиа-материалов с отложенной загрузкой плееров, метаданных события,
- * первоисточника, иерархических потомков, диагностических состояний и опционального
- * действия предложения правки события.
+ * списка стран, первоисточника, иерархических потомков, диагностических состояний
+ * и опционального действия предложения правки события.
  * Полностью исключает использование innerHTML, outerHTML и insertAdjacentHTML.
  */
 
@@ -12,6 +12,7 @@ import {
     getCategoryDescriptor,
     getCategoryLabel,
 } from '../timeline/categories.js';
+import { getCountryLabel } from '../timeline/countries.js';
 import { getSafeLinkAttributes } from '../markdown/linkPolicy.js';
 import { renderMarkdown } from '../markdown/renderer.js';
 import { createMediaEmbed } from './mediaEmbed.js';
@@ -159,6 +160,11 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
     rankBadge.className = 'timeline-detail-badge timeline-detail-badge-rank';
     metaElement.appendChild(rankBadge);
 
+    // Блок отображения страны или списка стран события
+    const countriesElement = doc.createElement('div');
+    countriesElement.className = 'timeline-detail-countries';
+    countriesElement.style.display = 'none';
+
     // Блок форматированного описания Markdown
     const descriptionElement = doc.createElement('div');
     descriptionElement.className = 'timeline-detail-description';
@@ -221,6 +227,7 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
     // Монтирование блоков в contentElement в строгом регламентированном порядке
     contentElement.appendChild(datesElement);
     contentElement.appendChild(metaElement);
+    contentElement.appendChild(countriesElement);
     contentElement.appendChild(descriptionElement);
     contentElement.appendChild(sourceElement);
     contentElement.appendChild(mediaSection);
@@ -326,6 +333,8 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
         categoryBadge.style.removeProperty('--badge-color');
         categoryBadge.textContent = '';
         rankBadge.textContent = '';
+        countriesElement.textContent = '';
+        countriesElement.style.display = 'none';
         descriptionElement.textContent = '';
         sourceElement.textContent = '';
         sourceElement.style.display = 'none';
@@ -422,6 +431,27 @@ export function createDetailPanel(containerOrOptions, onCloseOrOptions, onSelect
         }
 
         rankBadge.textContent = event.rank ? String(event.rank) : '';
+
+        // 5.1. Отображение страны или списка стран события
+        countriesElement.textContent = '';
+        countriesElement.style.display = 'none';
+        if (Array.isArray(event.country_codes) && event.country_codes.length > 0) {
+            const labels = [];
+            for (let i = 0; i < event.country_codes.length; i++) {
+                const rawCode = event.country_codes[i];
+                if (typeof rawCode === 'string' && rawCode.trim().length > 0) {
+                    const label = getCountryLabel(rawCode);
+                    if (typeof label === 'string' && label.trim().length > 0) {
+                        labels.push(label.trim());
+                    }
+                }
+            }
+            if (labels.length > 0) {
+                const prefix = labels.length === 1 ? 'Страна: ' : 'Страны: ';
+                countriesElement.textContent = prefix + labels.join(', ');
+                countriesElement.style.display = 'block';
+            }
+        }
 
         // 6. Безопасный рендеринг форматированного описания Markdown с изоляцией исключений
         descriptionElement.textContent = '';

@@ -237,6 +237,58 @@ describe('Клиентский сетевой сервис (api.js)', () => {
         expect(caughtError.cause.message).toBe('Failed to fetch');
     });
 
+    describe('передача фильтра стран в fetchEventsInRange', () => {
+        it('формирует повторяющиеся параметры countries=RU&countries=XA при передаче массива [RU, XA]', async () => {
+            const mockFetch = vi
+                .fn()
+                .mockResolvedValue(
+                    createJsonResponse(200, { items: [], total: 0, is_truncated: false })
+                );
+            vi.stubGlobal('fetch', mockFetch);
+
+            await fetchEventsInRange(0, 1000, [], null, 0, 500, null, ['RU', 'XA']);
+
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            const url = mockFetch.mock.calls[0][0];
+            expect(url).toContain('countries=RU&countries=XA');
+            expect(new URL(url, 'http://localhost').searchParams.getAll('countries')).toEqual([
+                'RU',
+                'XA',
+            ]);
+        });
+
+        it('полностью исключает ключ countries из URL при передаче пустого массива []', async () => {
+            const mockFetch = vi
+                .fn()
+                .mockResolvedValue(
+                    createJsonResponse(200, { items: [], total: 0, is_truncated: false })
+                );
+            vi.stubGlobal('fetch', mockFetch);
+
+            await fetchEventsInRange(0, 1000, [], null, 0, 500, null, []);
+
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            const url = mockFetch.mock.calls[0][0];
+            expect(new URL(url, 'http://localhost').searchParams.has('countries')).toBe(false);
+            expect(url).not.toContain('countries=');
+        });
+
+        it('полностью исключает ключ countries при вызове без указания стран', async () => {
+            const mockFetch = vi
+                .fn()
+                .mockResolvedValue(
+                    createJsonResponse(200, { items: [], total: 0, is_truncated: false })
+                );
+            vi.stubGlobal('fetch', mockFetch);
+
+            await fetchEventsInRange(0, 1000);
+
+            expect(mockFetch).toHaveBeenCalledTimes(1);
+            const url = mockFetch.mock.calls[0][0];
+            expect(new URL(url, 'http://localhost').searchParams.has('countries')).toBe(false);
+        });
+    });
+
     describe('обработка и разбор ошибок API через parseApiError', () => {
         it('извлекает строковое сообщение detail при ошибке HTTP 404', async () => {
             const mockFetch = vi.fn().mockResolvedValue({

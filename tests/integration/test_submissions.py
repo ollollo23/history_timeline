@@ -4,7 +4,8 @@
 Проверяют создание заявок на новые события и правки опубликованных событий,
 изоляцию публичной таблицы events до модерации, оптимистическую блокировку версий,
 квоты ожидающих заявок, фильтрацию и пагинацию личного кабинета, контроль доступа
-к чужим заявкам, отзыв заявок и аппаратное CHECK-ограничение целостности в БД.
+к чужим заявкам, отзыв заявок, работу с массивом стран country_codes и аппаратное
+CHECK-ограничение целостности в БД.
 """
 
 from datetime import timedelta
@@ -18,9 +19,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.services.submission_service as submission_service_mod
+from app.core.constants import DEFAULT_COUNTRY_CODE
 from app.core.enums import (
     CalendarSystem,
     EventCategory,
+    EventCountry,
     EventRank,
     EventStatus,
     SubmissionOperation,
@@ -38,6 +41,7 @@ async def _create_db_event(
     start_date: int = -315619200,
     end_date: int | None = -1,
     category: str = EventCategory.SCIENCE.value,
+    country_codes: list[str] | None = None,
     rank: str = EventRank.DECADE.value,
     parent_id: int | None = None,
     event_status: str = EventStatus.APPROVED.value,
@@ -47,21 +51,25 @@ async def _create_db_event(
 ) -> Event:
     """
     Создает запись исторического события в текущей транзакционной сессии db_session
-    и выполняет flush/refresh для получения серверных значений id и updated_at.
+    и выполняет flush/refresh для получения серверных значений id, country_codes и updated_at.
     """
-    event = Event(
-        title=title,
-        description=description,
-        start_date=start_date,
-        end_date=end_date,
-        category=category,
-        rank=rank,
-        parent_id=parent_id,
-        source=source,
-        calendar_system=CalendarSystem.GREGORIAN_PROLEPTIC.value,
-        media_payload=media_payload,
-        status=event_status,
-    )
+    event_kwargs: dict[str, Any] = {
+        "title": title,
+        "description": description,
+        "start_date": start_date,
+        "end_date": end_date,
+        "category": category,
+        "rank": rank,
+        "parent_id": parent_id,
+        "source": source,
+        "calendar_system": CalendarSystem.GREGORIAN_PROLEPTIC.value,
+        "media_payload": media_payload,
+        "status": event_status,
+    }
+    if country_codes is not None:
+        event_kwargs["country_codes"] = list(country_codes)
+
+    event = Event(**event_kwargs)
     db_session.add(event)
     await db_session.flush()
     await db_session.refresh(event)
@@ -82,6 +90,7 @@ def _build_new_event_payload(
     start_date: int = -386380800,
     end_date: int | None = -386294400,
     category: str = EventCategory.SCIENCE.value,
+    country_codes: list[str] | None = None,
     rank: str = EventRank.DAY.value,
     parent_id: int | None = None,
     media_payload: list[dict[str, Any]] | None = None,
@@ -99,6 +108,8 @@ def _build_new_event_payload(
         "parent_id": parent_id,
         "source": "Архивный справочник",
     }
+    if country_codes is not None:
+        payload["country_codes"] = country_codes
     if media_payload is not None:
         payload["media_payload"] = media_payload
     return payload
@@ -144,6 +155,7 @@ async def test_create_new_event_submission_success_and_events_table_untouched(
     assert body["event_id"] is None
     assert body["base_updated_at"] is None
     assert body["title"] == payload["title"]
+    assert body["country_codes"] == [DEFAULT_COUNTRY_CODE]
 
     assert await _count_events(db_session) == before_count
 
@@ -273,6 +285,7 @@ async def test_create_edit_submission_copies_unmodified_fields_and_preserves_eve
     original_start_date = target.start_date
     original_end_date = target.end_date
     original_category = target.category
+    original_country_codes = list(target.country_codes)
     original_rank = target.rank
     original_parent_id = target.parent_id
     original_source = target.source
@@ -301,6 +314,7 @@ async def test_create_edit_submission_copies_unmodified_fields_and_preserves_eve
     assert body["start_date"] == original_start_date
     assert body["end_date"] == original_end_date
     assert body["category"] == original_category
+    assert body["country_codes"] == original_country_codes
     assert body["rank"] == original_rank
     assert body["parent_id"] == original_parent_id
     assert body["source"] == original_source
@@ -314,6 +328,7 @@ async def test_create_edit_submission_copies_unmodified_fields_and_preserves_eve
     assert db_submission.start_date == original_start_date
     assert db_submission.end_date == original_end_date
     assert db_submission.category == original_category
+    assert db_submission.country_codes == original_country_codes
     assert db_submission.rank == original_rank
     assert db_submission.parent_id == original_parent_id
     assert db_submission.source == original_source
@@ -703,3 +718,173 @@ async def test_db_check_constraint_rejects_update_submission_without_event_id(
         async with db_session.begin_nested():
             db_session.add(invalid_submission)
             await db_session.flush()
+
+
+@pytest.mark.integration
+async def test_create_new_event_submission_with_country_codes(
+    guest_client: AsyncClient,
+    db_session: AsyncSession,
+    regular_user: User,
+    user_headers: dict[str, str],
+) -> None:
+    """
+    Проверяет создание новой заявки с массивом стран country_codes:
+    применение значения по умолчанию ['RU'] при отсутствии поля, канонизацию
+    и сортировку нескольких кодов с дубликатами, поддержку условного кода древнего
+    мира 'XA', отклонение невалидных значений (422) и изоляцию таблицы events.
+    """
+    before_count = await _count_events(db_session)
+
+    # 1. Создание заявки без поля country_codes -> подстановка ['RU'] по умолчанию
+    default_res = await guest_client.post(
+        "/api/v1/submissions/",
+        json=_build_new_event_payload(
+            title="Заявка со страной по умолчанию",
+            start_date=1000,
+            end_date=2000,
+        ),
+        headers=user_headers,
+    )
+    assert default_res.status_code == status.HTTP_201_CREATED
+    default_body = default_res.json()
+    assert default_body["author_id"] == regular_user.id
+    assert default_body["country_codes"] == [DEFAULT_COUNTRY_CODE]
+
+    db_sub_default = await db_session.get(EventSubmission, default_body["id"])
+    assert db_sub_default is not None
+    assert db_sub_default.country_codes == [DEFAULT_COUNTRY_CODE]
+
+    # 2. Создание заявки с несколькими странами и дубликатом -> канонизация ['ES', 'FR']
+    multi_res = await guest_client.post(
+        "/api/v1/submissions/",
+        json=_build_new_event_payload(
+            title="Международная заявка Испании и Франции",
+            start_date=3000,
+            end_date=4000,
+            country_codes=[
+                EventCountry.FR.value,
+                EventCountry.ES.value,
+                EventCountry.FR.value,
+            ],
+        ),
+        headers=user_headers,
+    )
+    assert multi_res.status_code == status.HTTP_201_CREATED
+    multi_body = multi_res.json()
+    expected_multi = [EventCountry.ES.value, EventCountry.FR.value]
+    assert multi_body["country_codes"] == expected_multi
+
+    db_sub_multi = await db_session.get(EventSubmission, multi_body["id"])
+    assert db_sub_multi is not None
+    assert db_sub_multi.country_codes == expected_multi
+
+    # 3. Создание заявки с условным кодом древнего мира 'XA' -> ['XA']
+    ancient_res = await guest_client.post(
+        "/api/v1/submissions/",
+        json=_build_new_event_payload(
+            title="Событие древнего мира",
+            start_date=-100000000000,
+            end_date=None,
+            country_codes=[EventCountry.XA.value],
+        ),
+        headers=user_headers,
+    )
+    assert ancient_res.status_code == status.HTTP_201_CREATED
+    ancient_body = ancient_res.json()
+    assert ancient_body["country_codes"] == [EventCountry.XA.value]
+
+    # 4. Отклонение невалидных списков стран со статусом 422 Unprocessable Content
+    for invalid_codes in ([], ["ru"], ["XX"]):
+        invalid_res = await guest_client.post(
+            "/api/v1/submissions/",
+            json=_build_new_event_payload(
+                title="Невалидная заявка по странам",
+                start_date=5000,
+                end_date=6000,
+                country_codes=invalid_codes,
+            ),
+            headers=user_headers,
+        )
+        assert invalid_res.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    # Публичная таблица events осталась полностью нетронутой
+    assert await _count_events(db_session) == before_count
+
+
+@pytest.mark.integration
+async def test_create_edit_submission_updates_country_codes_and_blocks_reorder_noop(
+    guest_client: AsyncClient,
+    db_session: AsyncSession,
+    regular_user: User,
+    user_headers: dict[str, str],
+) -> None:
+    """
+    Проверяет редактирование массива стран в заявке на правку:
+    отклонение холостой перестановки существующих кодов ['DE', 'RU'] вместо ['RU', 'DE'] (400),
+    блокировку сброса country_codes в null (422) и создание теневой копии с обновлённым
+    каноническим набором ['DE', 'FR', 'RU'] без изменения записи в таблице events.
+    """
+    target = await _create_db_event(
+        db_session,
+        title="Двустороннее историческое событие",
+        country_codes=[EventCountry.RU.value, EventCountry.DE.value],
+    )
+    before_count = await _count_events(db_session)
+
+    # 1. Холостая перестановка того же множества стран без иных правок -> 400 Bad Request
+    reorder_res = await guest_client.post(
+        f"/api/v1/events/{target.id}/submissions",
+        json={
+            "base_updated_at": target.updated_at.isoformat(),
+            "country_codes": [EventCountry.DE.value, EventCountry.RU.value],
+        },
+        headers=user_headers,
+    )
+    assert reorder_res.status_code == status.HTTP_400_BAD_REQUEST
+
+    # 2. Попытка явного сброса обязательного массива стран в null -> 422 Unprocessable Content
+    null_res = await guest_client.post(
+        f"/api/v1/events/{target.id}/submissions",
+        json={
+            "base_updated_at": target.updated_at.isoformat(),
+            "country_codes": None,
+        },
+        headers=user_headers,
+    )
+    assert null_res.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+    # 3. Валидное расширение состава стран с приведением к каноническому порядку ['DE', 'FR', 'RU']
+    update_res = await guest_client.post(
+        f"/api/v1/events/{target.id}/submissions",
+        json={
+            "base_updated_at": target.updated_at.isoformat(),
+            "country_codes": [
+                EventCountry.FR.value,
+                EventCountry.RU.value,
+                EventCountry.DE.value,
+            ],
+        },
+        headers=user_headers,
+    )
+    assert update_res.status_code == status.HTTP_201_CREATED
+    body = update_res.json()
+
+    expected_updated_countries = [
+        EventCountry.DE.value,
+        EventCountry.FR.value,
+        EventCountry.RU.value,
+    ]
+    assert body["operation"] == SubmissionOperation.UPDATE.value
+    assert body["status"] == SubmissionStatus.PENDING.value
+    assert body["author_id"] == regular_user.id
+    assert body["country_codes"] == expected_updated_countries
+
+    # Проверка сохранения обновлённого массива в буферной таблице event_submissions
+    db_submission = await db_session.get(EventSubmission, body["id"])
+    assert db_submission is not None
+    assert db_submission.country_codes == expected_updated_countries
+
+    # Проверка полной неизменности исходного события в таблице events
+    await db_session.refresh(target)
+    assert target.country_codes == [EventCountry.RU.value, EventCountry.DE.value]
+    assert await _count_events(db_session) == before_count

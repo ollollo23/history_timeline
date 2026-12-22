@@ -406,6 +406,575 @@ body {
     outline-offset: 1px;
 }
 
+/* ============================================================================== */
+/* ПАНЕЛЬ ФИЛЬТРАЦИИ СТРАН И МУЛЬТИСЕЛЕКТ ФОРМЫ СОБЫТИЯ (COUNTRY FILTER & PICKER)  */
+/* ============================================================================== */
+
+/* Корневой контейнер компактной панели фильтра стран на главном экране */
+.country-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 1rem;
+    width: 100%;
+    max-width: 100%;
+}
+
+/* Верхняя строка фильтра стран */
+.country-panel__bar,
+.country-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+/* Кнопка режима «Весь мир» */
+.country-panel__world-btn,
+.country-world-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.65rem;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background-color: var(--bg-secondary);
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-weight: 500;
+    font-family: inherit;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.country-panel__world-btn:hover,
+.country-world-chip:hover {
+    border-color: var(--color-accent);
+    color: var(--text-primary);
+}
+
+.country-panel__world-btn.is-active,
+.country-panel__world-btn[aria-pressed="true"],
+.country-world-chip.is-active,
+.country-world-chip[aria-pressed="true"] {
+    background-color: var(--bg-accent-subtle);
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+    font-weight: 600;
+}
+
+/* Контейнер чипов выбранных стран */
+.country-panel__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Чип выбранной страны на верхней панели */
+.country-panel__chip,
+.country-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background-color: var(--bg-accent);
+    color: var(--text-primary);
+    font-size: 0.8rem;
+    line-height: 1.3;
+    max-width: 100%;
+    transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.country-panel__chip.is-active,
+.country-chip.is-active {
+    border-color: var(--color-accent);
+    background-color: var(--bg-accent-subtle);
+}
+
+.country-panel__chip:disabled,
+.country-chip:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* Текст названия страны внутри чипа с усечением переполнения */
+.country-panel__chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 220px;
+}
+
+/* Кнопка снятия чипа страны */
+.country-panel__chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: 3px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.9rem;
+    line-height: 1;
+    padding: 0.05rem 0.25rem;
+    font-family: inherit;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.country-panel__chip-remove:hover:not(:disabled) {
+    color: var(--color-danger);
+    background-color: var(--bg-danger-subtle);
+}
+
+.country-panel__chip-remove:disabled,
+.country-panel__chip-remove[aria-disabled="true"] {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* Индикатор сводного счетчика и кнопка быстрого сброса к России */
+.country-panel__summary {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    padding: 0.2rem 0.35rem;
+}
+
+.country-panel__summary-reset {
+    padding: 0.2rem 0.55rem;
+    background-color: transparent;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.78rem;
+    font-family: inherit;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.country-panel__summary-reset:hover {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+/* Кнопка раскрытия выпадающего каталога стран */
+.country-panel__toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.65rem;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background-color: var(--bg-secondary);
+    color: var(--text-primary);
+    cursor: pointer;
+    font-size: 0.8rem;
+    font-family: inherit;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.country-panel__toggle-btn:hover,
+.country-panel__toggle-btn.is-open {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+}
+
+/* Выпадающий поповер с поиском и каталогом 196 стран поверх холста */
+.country-panel__dropdown,
+.country-filter-popover {
+    position: absolute;
+    top: calc(100% + 0.35rem);
+    left: 0;
+    z-index: 20;
+    width: min(380px, 100%);
+    max-width: 100%;
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    padding: 0.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+/* Обертка поля живого поиска в поповере */
+.country-panel__search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+/* Поле ввода поиска по справочнику стран */
+.country-panel__search-input {
+    width: 100%;
+    padding: 0.45rem 2rem 0.45rem 0.65rem;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease;
+}
+
+.country-panel__search-input:focus {
+    border-color: var(--color-accent);
+}
+
+/* Кнопка очистки поискового запроса в поповере */
+.country-panel__search-clear {
+    position: absolute;
+    right: 0.35rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: 3px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.95rem;
+    line-height: 1;
+    padding: 0.2rem 0.35rem;
+    font-family: inherit;
+}
+
+.country-panel__search-clear:hover {
+    color: var(--text-primary);
+    background-color: var(--bg-accent);
+}
+
+/* Прокручиваемый список стран в поповере */
+.country-panel__list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    max-height: 240px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 0.15rem;
+}
+
+/* Строка элемента списка стран в поповере */
+.country-panel__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 4px;
+    min-width: 0;
+    transition: background-color 0.15s ease;
+}
+
+.country-panel__item:hover {
+    background-color: var(--bg-accent);
+}
+
+/* Интерактивная область с чекбоксом, названием и кодом страны */
+.country-panel__item-main {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex: 1;
+    min-width: 0;
+    cursor: pointer;
+}
+
+/* Чекбокс выбора страны в поповере */
+.country-panel__checkbox {
+    accent-color: var(--color-accent);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.country-panel__checkbox:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+/* Название территории в списке поповера */
+.country-panel__item-label {
+    font-size: 0.825rem;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Моноширинный ISO-код территории */
+.country-panel__item-code {
+    font-family: monospace;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+/* Кнопка быстрого выбора только одной страны */
+.country-panel__only-btn {
+    background: transparent;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    padding: 0.15rem 0.4rem;
+    font-size: 0.75rem;
+    font-family: inherit;
+    flex-shrink: 0;
+    transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.country-panel__only-btn:hover {
+    color: var(--color-accent);
+    border-color: var(--color-accent);
+}
+
+/* Заглушка при отсутствии совпадений в поиске поповера */
+.country-panel__empty {
+    padding: 0.75rem 0.5rem;
+    text-align: center;
+    font-size: 0.825rem;
+    color: var(--text-secondary);
+}
+
+/* Корневой контейнер мультиселекта стран для формы создания и редактирования события */
+.country-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    background-color: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    width: 100%;
+    max-width: 100%;
+}
+
+.country-picker.is-disabled {
+    opacity: 0.7;
+    pointer-events: none;
+}
+
+/* Контейнер выбранных чипов в форме события */
+.country-picker__chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* Чип выбранной страны в мультиселекте формы */
+.country-picker__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.55rem;
+    background-color: var(--bg-accent-subtle);
+    border: 1px solid var(--color-accent);
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-size: 0.825rem;
+    max-width: 100%;
+}
+
+/* Подпись названия страны внутри чипа формы */
+.country-picker__chip-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 240px;
+}
+
+/* Кнопка удаления чипа в мультиселекте формы */
+.country-picker__chip-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: 3px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.9rem;
+    line-height: 1;
+    padding: 0.05rem 0.25rem;
+    font-family: inherit;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.country-picker__chip-remove:hover:not(:disabled) {
+    color: var(--color-danger);
+    background-color: var(--bg-danger-subtle);
+}
+
+.country-picker__chip-remove:disabled,
+.country-picker__chip-remove[aria-disabled="true"] {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+/* Обертка поля поиска в мультиселекте формы */
+.country-picker__search-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+}
+
+/* Поле ввода поиска в мультиселекте формы */
+.country-picker__search-input {
+    width: 100%;
+    padding: 0.45rem 2rem 0.45rem 0.7rem;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    color: var(--text-primary);
+    font-size: 0.875rem;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.15s ease;
+}
+
+.country-picker__search-input:focus {
+    border-color: var(--color-accent);
+}
+
+.country-picker__search-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* Кнопка очистки поиска в мультиселекте формы */
+.country-picker__search-clear {
+    position: absolute;
+    right: 0.4rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: 3px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 0.95rem;
+    line-height: 1;
+    padding: 0.2rem 0.35rem;
+    font-family: inherit;
+}
+
+.country-picker__search-clear:hover {
+    color: var(--text-primary);
+    background-color: var(--bg-accent);
+}
+
+/* Прокручиваемый список выбора стран в форме события */
+.country-picker__list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    max-height: 200px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background-color: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    padding: 0.35rem;
+}
+
+/* Строка справочника в мультиселекте формы */
+.country-picker__item {
+    border-radius: 4px;
+    transition: background-color 0.15s ease;
+}
+
+.country-picker__item:hover {
+    background-color: var(--bg-accent);
+}
+
+.country-picker__item.is-selected {
+    background-color: var(--bg-accent-subtle);
+}
+
+/* Метка строки с чекбоксом в мультиселекте формы */
+.country-picker__item-label {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.45rem;
+    cursor: pointer;
+    min-width: 0;
+    width: 100%;
+}
+
+/* Чекбокс в мультиселекте формы */
+.country-picker__checkbox {
+    accent-color: var(--color-accent);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.country-picker__checkbox:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+/* Название территории в мультиселекте формы */
+.country-picker__item-text {
+    flex: 1;
+    font-size: 0.85rem;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Моноширинный ISO-код в мультиселекте формы */
+.country-picker__item-code {
+    font-family: monospace;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+/* Заглушка пустого поиска в мультиселекте формы */
+.country-picker__empty {
+    padding: 0.75rem 0.5rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+
+/* Контрастный индикатор клавиатурного фокуса для элементов фильтра стран и мультиселекта */
+.country-panel__world-btn:focus-visible,
+.country-world-chip:focus-visible,
+.country-panel__chip-remove:focus-visible,
+.country-panel__summary-reset:focus-visible,
+.country-panel__toggle-btn:focus-visible,
+.country-panel__search-input:focus-visible,
+.country-panel__search-clear:focus-visible,
+.country-panel__checkbox:focus-visible,
+.country-panel__only-btn:focus-visible,
+.country-picker__chip-remove:focus-visible,
+.country-picker__search-input:focus-visible,
+.country-picker__search-clear:focus-visible,
+.country-picker__checkbox:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+}
+
 /* ==============================================================================
    РАБОЧАЯ ОБЛАСТЬ ИНТЕРАКТИВНОГО ТАЙМЛАЙНА (CANVAS & CONTROLS)
    ============================================================================== */
@@ -2364,5 +2933,27 @@ body {
     .submission-actions button,
     .submissions-list__actions button {
         min-height: 36px;
+    }
+
+    .country-panel__dropdown,
+    .country-filter-popover {
+        left: 0;
+        right: 0;
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .country-panel__chip-label,
+    .country-picker__chip-label {
+        max-width: 180px;
+    }
+
+    .country-panel__only-btn {
+        min-height: 28px;
+        padding: 0.2rem 0.5rem;
+    }
+
+    .country-picker {
+        padding: 0.55rem;
     }
 }

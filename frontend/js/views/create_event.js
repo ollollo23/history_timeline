@@ -5,8 +5,9 @@
  * Реализует контракт жизненного цикла SPA-представлений { html, mount, unmount },
  * двустороннее преобразование календарных дат ДД.ММ.ГГГГ ЧЧ:ММ:СС <-> секунды Unix
  * на базе пролептической арифметики calendar.js, интеграцию редактора Markdown,
- * динамический реестр медиа-вложений (до 20 элементов), вычисление дельты изменений
- * с сохранением точной строки base_updated_at и безопасную маршрутизацию ошибок API.
+ * мультиселект выбора стран события (countryPicker.js), динамический реестр
+ * медиа-вложений (до 20 элементов), вычисление дельты изменений с сохранением
+ * точной строки base_updated_at и безопасную маршрутизацию ошибок API.
  */
 
 import {
@@ -18,6 +19,8 @@ import {
 import { navigate } from '../navigation.js';
 import { CATEGORY_REGISTRY } from '../timeline/categories.js';
 import { createMarkdownEditor } from '../components/markdownEditor.js';
+import { createCountryPicker } from '../components/countryPicker.js';
+import { DEFAULT_COUNTRY_CODE, normalizeCountryCodes } from '../timeline/countries.js';
 import { resolveMediaUrl } from '../media/resolveMediaUrl.js';
 import { civilToTimestamp, timestampToCivil } from '../timeline/calendar.js';
 import {
@@ -219,6 +222,45 @@ function getCurrentRelativePath() {
 }
 
 /**
+ * Нормализует массив кодов стран события к каноническому отсортированному виду.
+ * При пустом или некорректном результате возвращает [DEFAULT_COUNTRY_CODE] (['RU']).
+ *
+ * @param {unknown} codes - Исходный массив кодов стран.
+ * @returns {string[]} Непустой канонический отсортированный массив кодов.
+ */
+function normalizeEventCountryCodes(codes) {
+    const normalized = normalizeCountryCodes(codes);
+    if (normalized.length === 0) {
+        return [DEFAULT_COUNTRY_CODE];
+    }
+    return normalized;
+}
+
+/**
+ * Сравнивает два множества кодов стран события после канонической нормализации.
+ *
+ * @param {unknown} left - Исходный набор кодов стран.
+ * @param {unknown} right - Текущий набор кодов стран из формы.
+ * @returns {boolean} True, если составы кодов полностью эквивалентны.
+ */
+function areCountryCodesEqual(left, right) {
+    const normLeft = normalizeEventCountryCodes(left);
+    const normRight = normalizeEventCountryCodes(right);
+
+    if (normLeft.length !== normRight.length) {
+        return false;
+    }
+
+    for (let i = 0; i < normLeft.length; i++) {
+        if (normLeft[i] !== normRight[i]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
  * Приводит коллекцию медиа-вложений к каноническому виду для точного сравнения
  * исходного состояния события и текущих значений формы без учета вычисляемых полей.
  *
@@ -290,6 +332,10 @@ function buildEditDiffPayload(initialSnapshot, currentValues) {
         if (currentValues[field] !== initialSnapshot[field]) {
             diff[field] = currentValues[field];
         }
+    }
+
+    if (!areCountryCodesEqual(initialSnapshot.country_codes, currentValues.country_codes)) {
+        diff.country_codes = normalizeEventCountryCodes(currentValues.country_codes);
     }
 
     if (!areMediaPayloadsEqual(initialSnapshot.media_payload, currentValues.media_payload)) {
@@ -397,6 +443,13 @@ function createEventFormView({ mode }) {
                     </div>
                 </div>
 
+                <!-- Группа выбора стран события -->
+                <div class="form-group">
+                    <label class="form-label">Страны события <span class="required-star">*</span></label>
+                    <div id="event-countries-picker"></div>
+                    <div id="event-countries-error" class="form-field-error"></div>
+                </div>
+
                 <!-- Контейнер редактора форматированного описания -->
                 <div class="form-group">
                     <label class="form-label">Описание события в формате Markdown</label>
@@ -441,6 +494,7 @@ function createEventFormView({ mode }) {
 
     let docRef = null;
     let markdownEditor = null;
+    let countryPicker = null;
     const mediaItems = [];
     let formEl = null;
     let submitBtnEl = null;
@@ -764,6 +818,10 @@ function createEventFormView({ mode }) {
             field.disabled = disabled;
         });
 
+        if (countryPicker && typeof countryPicker.setDisabled === 'function') {
+            countryPicker.setDisabled(disabled);
+        }
+
         if (submitBtnEl) {
             submitBtnEl.disabled = disabled;
         }
@@ -873,6 +931,8 @@ function createEventFormView({ mode }) {
                         // Ошибка всей коллекции media_payload
                         showFieldError('event-media-error', msg);
                     }
+                } else if (topField === 'country_codes') {
+                    showFieldError('event-countries-error', msg);
                 } else if (pathAfterBody.length === 1) {
                     // Сопоставление корневых полей строго при единичной длине пути
                     if (topField === 'title') {
@@ -943,6 +1003,8 @@ function createEventFormView({ mode }) {
             // Сохранение точной исходной строки updated_at с микросекундами без преобразования в Date
             baseUpdatedAt = typeof eventData.updated_at === 'string' ? eventData.updated_at : null;
 
+            const normalizedCountries = normalizeEventCountryCodes(eventData.country_codes);
+
             const titleInput = formEl.querySelector('#event-title');
             const startDateInput = formEl.querySelector('#event-start-date');
             const endDateInput = formEl.querySelector('#event-end-date');
@@ -967,6 +1029,9 @@ function createEventFormView({ mode }) {
             if (rankSelect) {
                 rankSelect.value = eventData.rank || 'year';
             }
+            if (countryPicker && typeof countryPicker.setValue === 'function') {
+                countryPicker.setValue(normalizedCountries);
+            }
             if (markdownEditor) {
                 markdownEditor.setValue(eventData.description || '');
             }
@@ -987,6 +1052,7 @@ function createEventFormView({ mode }) {
                 end_date: eventData.end_date ?? null,
                 category: eventData.category || '',
                 rank: eventData.rank || 'year',
+                country_codes: normalizedCountries,
                 description:
                     typeof eventData.description === 'string' &&
                     eventData.description.trim().length > 0
@@ -1023,7 +1089,7 @@ function createEventFormView({ mode }) {
 
     /**
      * Идемпотентно освобождает ресурсы, отменяет активную загрузку события,
-     * уничтожает редактор Markdown и снимает все слушатели DOM.
+     * уничтожает редактор Markdown и мультиселект стран, снимает все слушатели DOM.
      *
      * @returns {void}
      */
@@ -1044,6 +1110,11 @@ function createEventFormView({ mode }) {
         if (markdownEditor) {
             markdownEditor.destroy();
             markdownEditor = null;
+        }
+
+        if (countryPicker) {
+            countryPicker.destroy();
+            countryPicker = null;
         }
 
         if (formEl && onSubmitHandler) {
@@ -1074,7 +1145,7 @@ function createEventFormView({ mode }) {
 
     /**
      * Монтирует обработчики событий, наполняет категории, инициализирует редактор Markdown
-     * и в режиме правки запускает асинхронную загрузку исходного события.
+     * и компонент выбора стран, в режиме правки запускает асинхронную загрузку события.
      *
      * @param {HTMLElement} container - Родительский DOM-контейнер страницы.
      * @returns {() => void} Функция очистки ресурсов представления.
@@ -1129,6 +1200,13 @@ function createEventFormView({ mode }) {
             });
         }
 
+        const countriesMountPoint = container.querySelector('#event-countries-picker');
+        if (countriesMountPoint) {
+            countryPicker = createCountryPicker(countriesMountPoint, {
+                initialCodes: [DEFAULT_COUNTRY_CODE],
+            });
+        }
+
         onAddMediaHandler = () => {
             if (!isEditReady) {
                 return;
@@ -1164,6 +1242,9 @@ function createEventFormView({ mode }) {
             const endDateRaw = endDateInput ? endDateInput.value.trim() : '';
             const categoryVal = currentCategorySelect ? currentCategorySelect.value : '';
             const rankVal = rankSelect ? rankSelect.value : 'year';
+            const countryCodesVal = normalizeEventCountryCodes(
+                countryPicker ? countryPicker.getValue() : [DEFAULT_COUNTRY_CODE]
+            );
             const descriptionVal = markdownEditor ? markdownEditor.getValue().trim() : '';
 
             let hasErrors = false;
@@ -1275,6 +1356,7 @@ function createEventFormView({ mode }) {
                 end_date: parsedEnd.timestamp,
                 category: categoryVal,
                 rank: rankVal,
+                country_codes: countryCodesVal,
                 description: descriptionVal.length > 0 ? descriptionVal : null,
                 media_payload: parsedMedia.length > 0 ? parsedMedia : null,
             };
@@ -1317,6 +1399,9 @@ function createEventFormView({ mode }) {
                     formEl.reset();
                     if (markdownEditor) {
                         markdownEditor.setValue('');
+                    }
+                    if (countryPicker && typeof countryPicker.setValue === 'function') {
+                        countryPicker.setValue([DEFAULT_COUNTRY_CODE]);
                     }
                     clearElement(mediaListEl);
                     mediaItems.length = 0;

@@ -11,8 +11,9 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
+from app.core.constants import MAX_COUNTRY_FILTER_ITEMS
 from app.core.database.database import get_db
-from app.core.enums import EventCategory, EventRank, EventStatus
+from app.core.enums import EventCategory, EventCountry, EventRank, EventStatus
 from app.models.event import Event
 from app.schemas.event import (
     EventChildrenPage,
@@ -118,6 +119,20 @@ async def read_events_in_range(
         default=None,
         description="Список рангов детализации событий для фильтрации",
     ),
+    countries: list[EventCountry] | None = Query(
+        default=None,
+        min_length=1,
+        max_length=MAX_COUNTRY_FILTER_ITEMS,
+        description=(
+            "Список кодов стран по ISO 3166-1 alpha-2 и кода древнего мира XA, передаваемый "
+            "через повторяющийся ключ запроса (?countries=RU&countries=ES&countries=XA). "
+            "Поддерживается строгий верхний регистр (196 допустимых значений, до 200 элементов "
+            "в запросе; нижний регистр, неизвестные коды и пустой параметр отклоняются со "
+            "статусом 422). При отсутствии параметра действует режим «Весь мир» (фильтрация по "
+            "странам не применяется). Внутри списка countries действует логическое ИЛИ (OR), "
+            "а с параметрами categories и ranks фильтр объединяется по логическому И (AND)."
+        ),
+    ),
     skip: int = Query(
         default=0,
         ge=0,
@@ -140,6 +155,10 @@ async def read_events_in_range(
     - ranks: список уровней детализации событий (century, decade, year, month, day,
       hour, minute, second); при отсутствии параметра фильтр не применяется,
       при передаче пустого набора возвращается пустой список;
+    - countries: список кодов стран по ISO 3166-1 alpha-2 и кода древнего мира XA
+      в строгом верхнем регистре; при отсутствии параметра действует режим «Весь мир»
+      (фильтрация по странам не применяется), внутри переданного списка действует логическое
+      ИЛИ (OR), а с фильтрами categories и ranks условие объединяется по логическому И (AND);
     - skip, limit: параметры смещения и ограничения размера результирующей выборки.
 
     Публичная выдача таймлайна строго ограничена одобренным контентом (status='approved').
@@ -165,12 +184,20 @@ async def read_events_in_range(
     # Преобразование перечислений EventRank в список строковых примитивов с сохранением пустого списка
     raw_ranks = [rank.value for rank in ranks] if ranks is not None else None
 
+    # Преобразование перечислений EventCountry в список строк с удалением дубликатов и сохранением порядка
+    raw_countries = (
+        list(dict.fromkeys(country.value for country in countries))
+        if countries is not None
+        else None
+    )
+
     return await list_events_in_range(
         session=session,
         from_date=from_date,
         to_date=to_date,
         categories=raw_categories,
         ranks=raw_ranks,
+        countries=raw_countries,
         status=EventStatus.APPROVED.value,
         skip=skip,
         limit=limit,

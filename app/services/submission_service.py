@@ -16,7 +16,7 @@ from typing import Any, Final
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.constants import MAX_PENDING_SUBMISSIONS_PER_USER
+from app.core.constants import DEFAULT_COUNTRY_CODE, MAX_PENDING_SUBMISSIONS_PER_USER
 from app.core.enums import EventRank, SubmissionOperation, SubmissionStatus
 from app.core.exceptions import (
     AuthenticationError,
@@ -53,6 +53,7 @@ SNAPSHOT_FIELDS: Final[tuple[str, ...]] = (
     "start_date",
     "end_date",
     "category",
+    "country_codes",
     "rank",
     "parent_id",
     "source",
@@ -66,10 +67,22 @@ _REQUIRED_SNAPSHOT_FIELDS: Final[frozenset[str]] = frozenset(
         "title",
         "start_date",
         "category",
+        "country_codes",
         "rank",
         "calendar_system",
     }
 )
+
+
+def _canonicalize_country_codes(codes: Sequence[str] | None) -> list[str]:
+    """
+    Приводит последовательность кодов стран к каноническому виду:
+    подставляет список со значением по умолчанию при None, удаляет дубликаты
+    и возвращает новый список строк, отсортированный в алфавитном порядке ASCII.
+    """
+    if codes is None:
+        return [DEFAULT_COUNTRY_CODE]
+    return sorted(set(codes))
 
 
 def _require_user_id(principal: Principal) -> int:
@@ -125,9 +138,10 @@ async def create_new_event_submission(
             rank=data.rank,
         )
 
-    # Сериализация входной модели в JSON-совместимые примитивы для записи в БД и JSONB
+    # Сериализация входной модели в JSON-совместимые примитивы и канонизация кодов стран
     dumped = data.model_dump(mode="json")
     snapshot = {field: dumped[field] for field in SNAPSHOT_FIELDS}
+    snapshot["country_codes"] = _canonicalize_country_codes(snapshot.get("country_codes"))
 
     values: dict[str, Any] = {
         **snapshot,
@@ -174,8 +188,13 @@ async def create_event_edit_submission(
     # 4. Проверка общего лимита ожидающих модерации заявок пользователя
     await _ensure_pending_limit_not_exceeded(session, author_id)
 
-    # 5. Сборка текущего снимка и наложение явно переданных в запросе полей
-    current_snapshot: dict[str, Any] = {field: getattr(event, field) for field in SNAPSHOT_FIELDS}
+    # 5. Сборка текущего снимка с канонизацией стран и наложение явно переданных полей
+    current_snapshot: dict[str, Any] = {
+        field: getattr(event, field, None) for field in SNAPSHOT_FIELDS
+    }
+    current_snapshot["country_codes"] = _canonicalize_country_codes(
+        getattr(event, "country_codes", None)
+    )
     proposed_fields = (data.model_fields_set - {"base_updated_at"}) & set(SNAPSHOT_FIELDS)
     proposed_values = data.model_dump(mode="json", include=proposed_fields)
 
@@ -185,6 +204,7 @@ async def create_event_edit_submission(
             raise DomainError(f"Обязательное поле '{req_field}' не может быть сброшено в null.")
 
     snapshot: dict[str, Any] = {**current_snapshot, **proposed_values}
+    snapshot["country_codes"] = _canonicalize_country_codes(snapshot.get("country_codes"))
 
     # 6. Отклонение заявки, если итоговый снимок идентичен текущему состоянию события
     if snapshot == current_snapshot:

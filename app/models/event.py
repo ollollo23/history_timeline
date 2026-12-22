@@ -5,6 +5,7 @@ ORM-модель сущности исторического события пл
 """
 
 from datetime import datetime
+from typing import Final
 
 from sqlalchemy import (
     BIGINT,
@@ -17,13 +18,23 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column, query_expression
 
-from app.core.constants import TIMELINE_MAX_TIMESTAMP, TIMELINE_MIN_TIMESTAMP
-from app.core.enums import CalendarSystem, EventRank, EventStatus
+from app.core.constants import (
+    COUNTRY_CODE_LENGTH,
+    DEFAULT_COUNTRY_CODE,
+    MAX_EVENT_COUNTRIES,
+    TIMELINE_MAX_TIMESTAMP,
+    TIMELINE_MIN_TIMESTAMP,
+)
+from app.core.enums import CalendarSystem, EventCountry, EventRank, EventStatus
 from app.models.base import Base
+
+# Строковый перечень разрешенных кодов стран из перечисления EventCountry для SQL-выражений CHECK
+_ALLOWED_COUNTRIES_SQL: Final[str] = ", ".join(f"'{country.value}'" for country in EventCountry)
 
 
 class Event(Base):
@@ -36,6 +47,8 @@ class Event(Base):
     - Вычисляемую колонку end_date_effective: материализованное значение COALESCE(end_date, start_date),
       позволяющее эффективно фильтровать события по условию пересечения отрезков времени.
     - Хранимую вычисляемую колонку depth_level для ранжирования важности и серверного контроля иерархии.
+    - Привязку к одной или нескольким странам мира через массив кодов ISO 3166-1 alpha-2 (country_codes)
+      с инвертированным GIN-индексом для быстрых выборок по перекрытию массивов.
     - Динамический атрибут collapsed_children_count для свертки скрытых потомков.
     - Иерархическую вложенность событий через parent_id для группировки по масштабам шкалы.
     - Аудит жизненного цикла записей с автоматической фиксацией времени создания и обновления.
@@ -95,6 +108,18 @@ class Event(Base):
             "media_payload IS NULL OR jsonb_typeof(media_payload) = 'array'",
             name="ck_events_media_payload_is_array",
         ),
+        # Контроль размерности, допустимого объема (от 1 до 200) и отсутствия NULL-элементов в country_codes
+        CheckConstraint(
+            f"cardinality(country_codes) BETWEEN 1 AND {MAX_EVENT_COUNTRIES} "
+            "AND array_ndims(country_codes) = 1 "
+            f"AND array_position(country_codes, NULL::varchar({COUNTRY_CODE_LENGTH})) IS NULL",
+            name="ck_events_country_codes_bounds",
+        ),
+        # Контроль принадлежности всех кодов в массиве country_codes справочнику EventCountry
+        CheckConstraint(
+            f"country_codes <@ ARRAY[{_ALLOWED_COUNTRIES_SQL}]::varchar({COUNTRY_CODE_LENGTH})[]",
+            name="ck_events_country_codes_allowed",
+        ),
         # Индекс для комбинированной фильтрации по категории и хронологической сортировки
         Index(
             "ix_events_category_start_date",
@@ -117,6 +142,12 @@ class Event(Base):
             "ix_events_status_start_date",
             "status",
             "start_date",
+        ),
+        # Инвертированный GIN-индекс для фильтрации событий по перекрытию массивов кодов стран (&&)
+        Index(
+            "ix_events_country_codes_gin",
+            "country_codes",
+            postgresql_using="gin",
         ),
     )
 
@@ -162,6 +193,14 @@ class Event(Base):
     category: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
+    )
+
+    # Массив двухбуквенных кодов стран ISO 3166-1 alpha-2 (или условного кода XA),
+    # к которым относится историческое событие (по умолчанию ['RU'])
+    country_codes: Mapped[list[str]] = mapped_column(
+        ARRAY(String(COUNTRY_CODE_LENGTH)),
+        nullable=False,
+        server_default=text(f"'{{{DEFAULT_COUNTRY_CODE}}}'::character varying[]"),
     )
 
     # Уровень детализации временной шкалы, на котором событие становится видимым

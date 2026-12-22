@@ -479,3 +479,33 @@ export const DISPLAY_NAME_MAX_LENGTH = 64;
  * эндпоинта GET /api/v1/submissions/me в модуле app/api/endpoints/submissions.py.
  */
 export const SUBMISSIONS_PAGE_SIZE = 20;
+
+
+// ==============================================================================
+// 15. КОНСТАНТЫ ФИЛЬТРАЦИИ И СПРАВОЧНИКА СТРАН (COUNTRY FILTER & INPUT LIMITS)
+// ==============================================================================
+
+/**
+ * Ключ сохранения сериализованного состояния фильтра стран в локальном хранилище браузера (localStorage).
+ */
+export const COUNTRY_FILTER_STORAGE_KEY = 'history-timeline:country-filter';
+
+/**
+ * Целочисленный идентификатор версии схемы состояния фильтра стран в localStorage
+ * для безопасного парсинга и сброса поврежденных или устаревших структур.
+ */
+export const COUNTRY_FILTER_VERSION = 1;
+
+/**
+ * Предельно допустимое количество кодов стран в одном запросе фильтрации
+ * к эндпоинту GET /api/v1/events/range и в состоянии клиентского фильтра
+ * (строго синхронизировано с серверной константой MAX_COUNTRY_FILTER_ITEMS в модуле app/core/constants.py).
+ */
+export const MAX_COUNTRY_FILTER_ITEMS = 200;
+
+/**
+ * Предельно допустимое количество кодов стран, привязываемых к одному историческому событию
+ * при его создании или редактировании (строго синхронизировано с серверной константой
+ * MAX_EVENT_COUNTRIES в модуле app/core/constants.py и ограничениями целостности базы данных).
+ */
+export const EVENT_MAX_COUNTRIES = 200;
