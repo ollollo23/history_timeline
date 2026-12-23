@@ -15,13 +15,34 @@ import {
 } from '../../frontend/js/timeline/countryFilter.js';
 import { COUNTRY_REGISTRY, DEFAULT_COUNTRY_CODE } from '../../frontend/js/timeline/countries.js';
 
+function createStorageMock() {
+    const store = new Map();
+    return {
+        getItem(key) {
+            return store.has(key) ? store.get(key) : null;
+        },
+        setItem(key, value) {
+            store.set(String(key), String(value));
+        },
+        removeItem(key) {
+            store.delete(key);
+        },
+        clear() {
+            store.clear();
+        },
+    };
+}
+
+let storageMock;
+
 beforeEach(() => {
-    localStorage.clear();
+    storageMock = createStorageMock();
+    vi.stubGlobal('localStorage', storageMock);
     vi.restoreAllMocks();
 });
 
 afterEach(() => {
-    localStorage.clear();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
 });
 
@@ -190,13 +211,13 @@ describe('loadCountryFilterState и saveCountryFilterState (устойчивос
     });
 
     it('возвращает состояние по умолчанию при поврежденном JSON в localStorage', () => {
-        vi.spyOn(Storage.prototype, 'getItem').mockReturnValue('{broken');
+        vi.spyOn(storageMock, 'getItem').mockReturnValue('{broken');
         expect(() => loadCountryFilterState()).not.toThrow();
         expect(loadCountryFilterState()).toEqual(createDefaultCountryFilterState());
     });
 
     it('не выбрасывает исключение при SecurityError в localStorage.getItem', () => {
-        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        vi.spyOn(storageMock, 'getItem').mockImplementation(() => {
             const err = new Error('Access denied');
             err.name = 'SecurityError';
             throw err;
@@ -206,7 +227,7 @@ describe('loadCountryFilterState и saveCountryFilterState (устойчивос
     });
 
     it('не выбрасывает исключение при QuotaExceededError в localStorage.setItem', () => {
-        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        vi.spyOn(storageMock, 'setItem').mockImplementation(() => {
             const err = new Error('Quota exceeded');
             err.name = 'QuotaExceededError';
             throw err;
